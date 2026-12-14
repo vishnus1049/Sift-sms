@@ -2,28 +2,20 @@
 
 package app.sift.sms.ui.settings
 
+import android.app.role.RoleManager
 import android.content.Intent
+import android.os.Build
+import android.provider.Settings as SysSettings
+import android.provider.Telephony
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.remember
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import app.sift.sms.ui.common.AppIcon
-import android.provider.Settings as SysSettings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,24 +23,40 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.outlined.Rule
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.SimCard
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -56,49 +64,109 @@ import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.sift.sms.classify.MessageClassifier
+import app.sift.sms.data.Conversation
+import app.sift.sms.data.DEFAULT_QUICK_REPLIES
+import app.sift.sms.sift
 import app.sift.sms.ui.MainViewModel
+import app.sift.sms.ui.common.AppIcon
 import app.sift.sms.ui.common.Avatar
-import app.sift.sms.ui.common.GroupedItem
-import app.sift.sms.ui.common.SectionLabel
-import app.sift.sms.ui.common.formatTime
+import app.sift.sms.ui.common.Security
+import app.sift.sms.ui.theme.THEME_LABELS
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+// ------------------------------------------------------------------------------------- building blocks
+
 @Composable
-private fun SettingRow(
-    index: Int, count: Int, icon: ImageVector, title: String, subtitle: String?,
-    checked: Boolean? = null, onClick: () -> Unit, trailing: @Composable (() -> Unit)? = null,
+private fun SectionHeader(text: String) {
+    Text(
+        text, Modifier.padding(start = 72.dp, top = 22.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+/** Flat settings row: icon, title, optional subtitle, and a value, switch or nothing on the right. */
+@Composable
+private fun FlatRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    value: String? = null,
+    checked: Boolean? = null,
+    onClick: () -> Unit = {},
 ) {
-    GroupedItem(index, count, onClick = onClick) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(18.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            subtitle?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(26.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 17.sp)
+                subtitle?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            value?.let {
+                Spacer(Modifier.width(12.dp))
+                Text(it, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            checked?.let { Spacer(Modifier.width(12.dp)); Switch(it, { onClick() }) }
         }
-        if (checked != null) Switch(checked, { onClick() })
-        trailing?.invoke()
+        HorizontalDivider(Modifier.padding(start = 72.dp, end = 22.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
     }
+}
+
+@Composable
+private fun ChoiceDialog(title: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { (key, label) ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onSelect(key); onDismiss() }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = key == selected, onClick = { onSelect(key); onDismiss() })
+                        Text(label)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
 @Composable
@@ -118,159 +186,289 @@ private fun LargeScaffold(title: String, onBack: () -> Unit, actions: @Composabl
     )
 }
 
+// ------------------------------------------------------------------------------------- settings
+
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit) {
     val ctx = LocalContext.current
     val p by vm.prefs.collectAsStateWithLifecycle()
-    val senders by vm.blockedSenders.collectAsStateWithLifecycle()
-    val keywords by vm.blockedKeywords.collectAsStateWithLifecycle()
     val backup by vm.backup.collectAsStateWithLifecycle()
-    var newKeyword by rememberSaveable { mutableStateOf("") }
+    var dialog by rememberSaveable { mutableStateOf<String?>(null) }
+    var isDefault by remember { mutableStateOf(true) }
+    val sims = remember { ctx.sift.repo.sims() }
+    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/xml")) { uri ->
-        uri?.let { vm.exportBackup(it) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        isDefault = if (Build.VERSION.SDK_INT >= 29) ctx.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_SMS) == true
+        else Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName
     }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { vm.importBackup(it) }
-    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/xml")) { uri -> uri?.let { vm.exportBackup(it) } }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
 
     LargeScaffold("Settings", onBack) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
-            item { SectionLabel("App icon") }
-            item { IconPicker() }
-            item { SectionLabel("OTPs") }
             item {
-                SettingRow(0, 2, Icons.Default.DeleteSweep, "Auto-delete old OTPs", "Starred OTPs are kept", p.otpAutoDelete,
-                    onClick = { vm.updatePrefs { it.copy(otpAutoDelete = !it.otpAutoDelete) } })
-            }
-            item {
-                SettingRow(1, 2, Icons.Default.ContentCopy, "Auto-copy OTP", "Copy the code as soon as it arrives", p.otpAutoCopy,
-                    onClick = { vm.updatePrefs { it.copy(otpAutoCopy = !it.otpAutoCopy) } })
-            }
-            if (p.otpAutoDelete) item {
-                Row(Modifier.padding(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Delete after", Modifier.align(Alignment.CenterVertically), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    listOf(24 to "1 day", 48 to "2 days", 168 to "7 days").forEach { (h, label) ->
-                        FilterChip(selected = p.otpRetentionHours == h, onClick = { vm.updatePrefs { it.copy(otpRetentionHours = h) } }, label = { Text(label) }, shape = CircleShape)
-                    }
-                }
+                FlatRow(
+                    Icons.Outlined.Flag, "App status",
+                    value = if (isDefault) "Default SMS app" else "Tap to make default SMS app",
+                    onClick = {
+                        if (!isDefault) ctx.startActivity(Intent(SysSettings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                    },
+                )
             }
 
-            item { SectionLabel("Notifications") }
+            item { SectionHeader("Appearance") }
+            item { FlatRow(Icons.Outlined.Palette, "Theme", value = THEME_LABELS[p.theme]?.substringBefore(" (") ?: "Midnight", onClick = { dialog = "theme" }) }
             item {
-                SettingRow(0, 2, Icons.Default.NotificationsOff, "Silence promotions", "No alerts for offers and marketing SMS", p.silentPromotions,
+                FlatRow(
+                    Icons.Outlined.DarkMode, "Dark mode",
+                    value = mapOf("SYSTEM" to "Use system", "LIGHT" to "Off", "DARK" to "On")[p.darkMode],
+                    onClick = { dialog = "dark" },
+                )
+            }
+            item { FlatRow(Icons.Outlined.Apps, "App icon", value = AppIcon.current(ctx).label, onClick = { dialog = "icon" }) }
+
+            item { SectionHeader("Messages") }
+            item {
+                FlatRow(
+                    Icons.Outlined.SimCard, "Default SIM",
+                    value = sims.firstOrNull { it.subId == p.defaultSubId }?.label?.substringBefore(" ·") ?: "Phone default",
+                    onClick = { dialog = "sim" },
+                )
+            }
+            item {
+                FlatRow(Icons.Outlined.SwapHoriz, "Swipe between tabs", "Swipe left or right to change inbox tab", checked = p.swipeTabs,
+                    onClick = { vm.updatePrefs { it.copy(swipeTabs = !it.swipeTabs) } })
+            }
+            item {
+                FlatRow(Icons.AutoMirrored.Outlined.Chat, "Show quick replies", "One-tap replies in personal chats", checked = p.quickReplies,
+                    onClick = { vm.updatePrefs { it.copy(quickReplies = !it.quickReplies) } })
+            }
+            if (p.quickReplies) item {
+                FlatRow(Icons.AutoMirrored.Outlined.Chat, "Edit quick replies", value = "${p.quickReplyList.size}", onClick = { dialog = "replies" })
+            }
+            item { FlatRow(Icons.Outlined.Rule, "Message rules", "Senders moved to a tab, blocked senders and words", onClick = openRules) }
+            item {
+                FlatRow(Icons.Outlined.VisibilityOff, "Hide blocked messages", "Keep them in Spam & blocked only", checked = p.hideBlocked,
+                    onClick = { vm.updatePrefs { it.copy(hideBlocked = !it.hideBlocked) } })
+            }
+
+            item { SectionHeader("OTPs") }
+            item {
+                FlatRow(Icons.Outlined.ContentCopy, "Auto-copy OTP", "Copy the code as soon as it arrives", checked = p.otpAutoCopy,
+                    onClick = { vm.updatePrefs { it.copy(otpAutoCopy = !it.otpAutoCopy) } })
+            }
+            item {
+                FlatRow(Icons.Outlined.DeleteSweep, "Auto-delete old OTPs", "Starred OTPs are kept", checked = p.otpAutoDelete,
+                    onClick = { vm.updatePrefs { it.copy(otpAutoDelete = !it.otpAutoDelete) } })
+            }
+            if (p.otpAutoDelete) item {
+                FlatRow(
+                    Icons.Outlined.Timer, "Delete OTPs after",
+                    value = mapOf(24 to "1 day", 48 to "2 days", 168 to "7 days")[p.otpRetentionHours] ?: "${p.otpRetentionHours} h",
+                    onClick = { dialog = "otp" },
+                )
+            }
+
+            item { SectionHeader("Notifications") }
+            item {
+                FlatRow(Icons.Outlined.NotificationsOff, "Silence promotions", "No alerts for offers and marketing SMS", checked = p.silentPromotions,
                     onClick = { vm.updatePrefs { it.copy(silentPromotions = !it.silentPromotions) } })
             }
             item {
-                SettingRow(1, 2, Icons.Default.Notifications, "Sounds & vibration", "Per category: personal, OTPs, bills, promotions",
-                    onClick = {
-                        ctx.startActivity(Intent(SysSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(SysSettings.EXTRA_APP_PACKAGE, ctx.packageName))
-                    })
+                FlatRow(Icons.Outlined.Notifications, "Notifications", "Sound and vibration for each category", onClick = {
+                    ctx.startActivity(Intent(SysSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(SysSettings.EXTRA_APP_PACKAGE, ctx.packageName))
+                })
             }
 
-            item { SectionLabel("Backup & restore") }
+            item { SectionHeader("Security") }
             item {
-                SettingRow(0, 2, Icons.Default.CloudUpload, "Back up messages", "Save all SMS & MMS to a file (Drive, phone, USB)",
-                    onClick = {
-                        val name = "sift-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date()) + ".xml"
-                        exportLauncher.launch(name)
-                    })
+                FlatRow(Icons.Outlined.Security, "Lock Finance", "Ask for fingerprint or screen lock to open Finance", checked = p.financeLock, onClick = {
+                    val act = ctx as? FragmentActivity ?: return@FlatRow
+                    Security.authenticate(act, if (p.financeLock) "Turn off Finance lock" else "Turn on Finance lock") { ok ->
+                        if (ok) vm.updatePrefs { it.copy(financeLock = !it.financeLock) }
+                    }
+                })
+            }
+
+            item { SectionHeader("Backup & restore") }
+            item {
+                FlatRow(Icons.Outlined.CloudUpload, "Back up messages", "Save all SMS & MMS to a file (Drive, phone, USB)", onClick = {
+                    exportLauncher.launch("sift-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date()) + ".xml")
+                })
             }
             item {
-                SettingRow(1, 2, Icons.Default.CloudDownload, "Restore from file", "Sift or “SMS Backup & Restore” .xml files; duplicates are skipped",
+                FlatRow(Icons.Outlined.CloudDownload, "Restore from file", "Sift or “SMS Backup & Restore” files; duplicates are skipped",
                     onClick = { importLauncher.launch(arrayOf("text/xml", "application/xml", "*/*")) })
             }
             if (backup.running || backup.result != null) item {
-                Column(Modifier.padding(horizontal = 28.dp, vertical = 12.dp)) {
+                Column(Modifier.padding(start = 72.dp, end = 22.dp, top = 10.dp, bottom = 6.dp)) {
                     if (backup.running) {
                         Text("${backup.label}… ${backup.done}${if (backup.total > 0) " / ${backup.total}" else ""}", fontSize = 13.sp)
-                        Spacer(Modifier.padding(top = 6.dp))
+                        Spacer(Modifier.height(6.dp))
                         if (backup.total > 0) LinearProgressIndicator(progress = { backup.done.toFloat() / backup.total }, Modifier.fillMaxWidth())
                         else LinearProgressIndicator(Modifier.fillMaxWidth())
                     } else backup.result?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                 }
             }
 
-            item { SectionLabel("Blocking") }
-            item {
-                SettingRow(0, 1, Icons.Default.VisibilityOff, "Hide blocked from inbox", "Blocked senders go to Spam & blocked", p.hideBlocked,
-                    onClick = { vm.updatePrefs { it.copy(hideBlocked = !it.hideBlocked) } })
-            }
-            item {
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        newKeyword, { newKeyword = it }, Modifier.weight(1f),
-                        label = { Text("Block messages containing…") }, singleLine = true, shape = CircleShape,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    FilledTonalButton(onClick = { vm.addKeyword(newKeyword); newKeyword = "" }, enabled = newKeyword.isNotBlank()) { Text("Add") }
-                }
-            }
-            if (keywords.isNotEmpty()) item {
-                FlowRow(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    keywords.forEach { k ->
-                        InputChip(
-                            selected = false, onClick = { vm.removeKeyword(k.keyword) }, label = { Text(k.keyword) },
-                            trailingIcon = { Icon(Icons.Default.Close, "Remove") }, shape = CircleShape,
-                        )
-                    }
-                }
-            }
-            if (senders.isNotEmpty()) {
-                item { SectionLabel("Blocked senders") }
-                itemsIndexed(senders, key = { _, s -> s.address }) { i, s ->
-                    GroupedItem(i, senders.size) {
-                        Avatar(s.address, size = 36)
-                        Spacer(Modifier.width(14.dp))
-                        Text(s.address, Modifier.weight(1f))
-                        TextButton(onClick = { vm.unblock(s.address) }) { Text("Unblock") }
-                    }
-                }
-            }
-
-            item { SectionLabel("Privacy") }
-            item {
-                SettingRow(0, 1, Icons.Default.Lock, "Fully offline", "Sift has no internet permission. Messages never leave your phone.", onClick = {})
-            }
+            item { SectionHeader("About") }
+            item { FlatRow(Icons.Outlined.Lock, "Privacy", "No internet permission. Messages never leave your phone.") }
+            item { FlatRow(Icons.Outlined.Info, "Version", value = version) }
+            item { FlatRow(Icons.Outlined.CheckCircle, "Open source licences", "Android Jetpack, Material Components (Apache 2.0)") }
         }
     }
+
+    when (dialog) {
+        "theme" -> ChoiceDialog(
+            "Theme",
+            THEME_LABELS.entries.filter { it.key != "SYSTEM" || Build.VERSION.SDK_INT >= 31 }.map { it.key to it.value },
+            p.theme, { k -> vm.updatePrefs { it.copy(theme = k) } }, { dialog = null },
+        )
+        "dark" -> ChoiceDialog(
+            "Dark mode", listOf("SYSTEM" to "Use system setting", "LIGHT" to "Off (light)", "DARK" to "On (dark)"),
+            p.darkMode, { k -> vm.updatePrefs { it.copy(darkMode = k) } }, { dialog = null },
+        )
+        "sim" -> ChoiceDialog(
+            "Send SMS from", listOf("-1" to "Phone default") + sims.map { it.subId.toString() to it.label },
+            p.defaultSubId.toString(), { k -> vm.updatePrefs { it.copy(defaultSubId = k.toInt()) } }, { dialog = null },
+        )
+        "otp" -> ChoiceDialog(
+            "Delete OTPs after", listOf("24" to "1 day", "48" to "2 days", "168" to "7 days"),
+            p.otpRetentionHours.toString(), { k -> vm.updatePrefs { it.copy(otpRetentionHours = k.toInt()) } }, { dialog = null },
+        )
+        "icon" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("App icon") },
+            text = { IconPicker() },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text("Done") } },
+        )
+        "replies" -> QuickRepliesDialog(p.quickReplyList, onSave = { list -> vm.updatePrefs { it.copy(quickReplyList = list) } }, onDismiss = { dialog = null })
+    }
+}
+
+@Composable
+private fun QuickRepliesDialog(current: List<String>, onSave: (List<String>) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf(current.joinToString("\n")) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Quick replies") },
+        text = {
+            Column {
+                Text("One reply per line", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 5, maxLines = 10)
+                TextButton(onClick = { text = DEFAULT_QUICK_REPLIES.joinToString("\n") }) { Text("Reset to defaults") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(text.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12)); onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
 private fun IconPicker() {
     val ctx = LocalContext.current
     var selected by remember { mutableStateOf(AppIcon.current(ctx)) }
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AppIcon.entries.forEach { icon ->
             val isSel = icon == selected
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     Modifier
-                        .size(68.dp)
-                        .border(if (isSel) 3.dp else 0.dp, if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(22.dp))
+                        .size(64.dp)
+                        .border(if (isSel) 3.dp else 0.dp, if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(20.dp))
                         .padding(4.dp)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(icon.bg)
                         .clickable {
                             if (icon != selected) {
                                 AppIcon.set(ctx, icon)
                                 selected = icon
-                                Toast.makeText(ctx, "Icon changed. It may take a few seconds to update on your home screen.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(ctx, "Icon changed. Your home screen may take a few seconds to update.", Toast.LENGTH_LONG).show()
                             }
                         },
                     contentAlignment = Alignment.Center,
-                ) {
-                    Image(painterResource(icon.fg), icon.label, Modifier.fillMaxSize().scale(1.5f))
-                }
-                Spacer(Modifier.height(6.dp))
+                ) { Image(painterResource(icon.fg), icon.label, Modifier.fillMaxSize().scale(1.5f)) }
+                Spacer(Modifier.height(4.dp))
                 Text(icon.label, fontSize = 12.sp, color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
+
+// ------------------------------------------------------------------------------------- message rules
+
+@Composable
+fun MessageRulesScreen(vm: MainViewModel, onBack: () -> Unit) {
+    val senders by vm.blockedSenders.collectAsStateWithLifecycle()
+    val keywords by vm.blockedKeywords.collectAsStateWithLifecycle()
+    val conversations by vm.conversations.collectAsStateWithLifecycle()
+    var rules by remember { mutableStateOf<List<Pair<Conversation, MessageClassifier.Tab>>>(emptyList()) }
+    var newKeyword by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(conversations) { rules = vm.threadRules() }
+
+    LargeScaffold("Message rules", onBack) { padding ->
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            item { SectionHeader("Always show in tab") }
+            if (rules.isEmpty()) item {
+                Text(
+                    "Long-press a conversation in the inbox and choose “Always show in…” to add a rule.",
+                    Modifier.padding(start = 72.dp, end = 22.dp, bottom = 8.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(rules, key = { it.first.threadId }) { (c, tab) ->
+                RuleRow(c.sender.header ?: c.title, "→ ${tab.name.lowercase().replaceFirstChar { it.uppercase() }}") { vm.clearThreadRule(c.threadId) }
+            }
+
+            item { SectionHeader("Blocked words") }
+            item {
+                Row(Modifier.padding(start = 22.dp, end = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(newKeyword, { newKeyword = it }, Modifier.weight(1f), label = { Text("Block messages containing…") }, singleLine = true, shape = CircleShape)
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(onClick = { vm.addKeyword(newKeyword); newKeyword = "" }, enabled = newKeyword.isNotBlank()) { Text("Add") }
+                }
+            }
+            if (keywords.isNotEmpty()) item {
+                FlowRow(Modifier.padding(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    keywords.forEach { k ->
+                        InputChip(selected = false, onClick = { vm.removeKeyword(k.keyword) }, label = { Text(k.keyword) },
+                            trailingIcon = { Icon(Icons.Default.Close, "Remove") }, shape = CircleShape)
+                    }
+                }
+            }
+
+            item { SectionHeader("Blocked senders") }
+            if (senders.isEmpty()) item {
+                Text("No blocked senders", Modifier.padding(start = 72.dp, bottom = 8.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(senders, key = { "b" + it.address }) { s -> RuleRow(s.address, "Blocked", action = "Unblock") { vm.unblock(s.address) } }
+        }
+    }
+}
+
+@Composable
+private fun RuleRow(title: String, value: String, action: String = "Remove", onAction: () -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(title, size = 36)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(value, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = onAction) { Text(action) }
+        }
+        HorizontalDivider(Modifier.padding(start = 72.dp, end = 22.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+// ------------------------------------------------------------------------------------- spam & starred
 
 @Composable
 fun SpamScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> Unit) {
@@ -279,38 +477,23 @@ fun SpamScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> Unit
     LargeScaffold("Spam & blocked", onBack, actions = {
         if (spam.isNotEmpty()) TextButton(onClick = { spam.forEach { vm.delete(it.threadId) } }) { Text("Delete all") }
     }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             if (spam.isEmpty()) item { Text("Nothing blocked", Modifier.padding(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            itemsIndexed(spam, key = { _, c -> c.threadId }) { i, c ->
-                GroupedItem(i, spam.size, onClick = { openThread(c.threadId) }) {
-                    Avatar(c.sender.header ?: c.title, size = 44)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(c.sender.header ?: c.title, style = MaterialTheme.typography.titleMedium)
-                        Text(c.snippet, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            items(spam, key = { it.threadId }) { c ->
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { openThread(c.threadId) }.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(c.sender.header ?: c.title, size = 44)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(c.title, style = MaterialTheme.typography.titleMedium)
+                            Text(c.snippet, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { vm.unblock(c.address) }) { Text("Not spam") }
                     }
-                    TextButton(onClick = { vm.unblock(c.address) }) { Text("Not spam") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun StarredScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> Unit) {
-    val starred by vm.starred.collectAsStateWithLifecycle()
-    LargeScaffold("Starred", onBack) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp)) {
-            if (starred.isEmpty()) item {
-                Text("Long-press a message and choose Star to keep it here.", Modifier.padding(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            itemsIndexed(starred, key = { _, s -> s.smsId }) { i, s ->
-                GroupedItem(i, starred.size, onClick = { openThread(s.threadId) }) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${s.address} · ${formatTime(s.date)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(s.body, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = { vm.unstar(s.smsId) }) { Icon(Icons.Default.Close, "Unstar") }
+                    HorizontalDivider(Modifier.padding(start = 78.dp, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
         }

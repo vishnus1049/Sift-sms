@@ -15,6 +15,7 @@ import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
+import app.sift.sms.classify.Extractors
 import app.sift.sms.classify.MessageClassifier
 import app.sift.sms.classify.MessageClassifier.Result
 import app.sift.sms.classify.MessageClassifier.SenderInfo
@@ -72,6 +73,38 @@ data class SimInfo(val subId: Int, val label: String)
 data class MoneySummary(val spent: Double, val received: Double, val count: Int)
 
 data class ContactHit(val name: String, val number: String)
+
+data class Account(
+    val key: String,
+    val bank: String,
+    val tail: String?,
+    val isCard: Boolean,
+    val balance: Double?,
+    val isLimit: Boolean,
+    val balanceAt: Long,
+    val lastActivity: Long,
+    val threadId: Long,
+)
+
+data class Txn(
+    val smsId: Long,
+    val threadId: Long,
+    val date: Long,
+    val bank: String,
+    val tail: String?,
+    val isCard: Boolean,
+    val amount: Double,
+    val debit: Boolean,
+    val merchant: String?,
+)
+
+data class FinanceOverview(
+    val monthSpent: Double,
+    val monthReceived: Double,
+    val lastMonthSpent: Double,
+    val accounts: List<Account>,
+    val txns: List<Txn>,
+)
 
 class SmsRepository(private val context: Context, private val db: LocalDb) {
     private val cr get() = context.contentResolver
@@ -275,6 +308,63 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             }
         }
         MoneySummary(spent, received, count)
+    }
+
+    /** Accounts, cards and transactions parsed from bank/UPI SMS of the last [days] days. */
+    suspend fun finance(days: Int = 120): FinanceOverview = withContext(Dispatchers.IO) {
+        if (!has(Manifest.permission.READ_SMS)) return@withContext FinanceOverview(0.0, 0.0, 0.0, emptyList(), emptyList())
+        val monthStart = java.time.LocalDate.now().withDayOfMonth(1)
+        val zone = java.time.ZoneId.systemDefault()
+        val thisMonth = monthStart.atStartOfDay(zone).toInstant().toEpochMilli()
+        val lastMonth = monthStart.minusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val since = System.currentTimeMillis() - days * 86_400_000L
+        val accounts = LinkedHashMap<String, Account>()
+        val txns = ArrayList<Txn>()
+        var spent = 0.0
+        var received = 0.0
+        var lastSpent = 0.0
+        cr.query(
+            Telephony.Sms.Inbox.CONTENT_URI,
+            arrayOf(Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+            "${Telephony.Sms.DATE} > ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} DESC",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val address = c.getString(2).orEmpty()
+                val sender = MessageClassifier.parseSender(address)
+                if (sender.type != MessageClassifier.SenderType.BUSINESS) continue
+                val body = c.getString(3).orEmpty()
+                val category = MessageClassifier.classify(sender, body).category
+                if (category != MessageClassifier.Category.TRANSACTION) continue
+                val date = c.getLong(4)
+                val threadId = c.getLong(1)
+                val bank = sender.header?.let { Extractors.prettyHeader(it) } ?: address
+                val t = Extractors.transaction(body)
+                val tail: String?
+                val isCard: Boolean
+                val balance: Double?
+                val isLimit: Boolean
+                if (t != null) {
+                    tail = t.accountTail; isCard = t.isCard; balance = t.balance; isLimit = t.balanceIsLimit
+                    txns += Txn(c.getLong(0), threadId, date, bank, tail, isCard, t.amount, t.debit, t.merchant)
+                    when {
+                        date >= thisMonth && t.debit -> spent += t.amount
+                        date >= thisMonth -> received += t.amount
+                        date >= lastMonth && t.debit -> lastSpent += t.amount
+                    }
+                } else {
+                    val b = Extractors.balanceOnly(body) ?: continue
+                    tail = b.first; isCard = false; balance = b.second; isLimit = false
+                }
+                val key = "$bank|${tail ?: "-"}"
+                val existing = accounts[key]
+                if (existing == null) {
+                    accounts[key] = Account(key, bank, tail, isCard, balance, isLimit, if (balance != null) date else 0L, date, threadId)
+                } else if (existing.balance == null && balance != null) {
+                    accounts[key] = existing.copy(balance = balance, isLimit = isLimit, balanceAt = date)
+                }
+            }
+        }
+        FinanceOverview(spent, received, lastSpent, accounts.values.toList(), txns)
     }
 
     suspend fun search(query: String): List<Message> = withContext(Dispatchers.IO) {

@@ -35,14 +35,7 @@ object Reminders {
         else -> header?.let { prettyHeader(it) } ?: address
     }
 
-    private val KNOWN = mapOf(
-        "HDFCBK" to "HDFC Bank", "ICICIB" to "ICICI Bank", "ICICIT" to "ICICI Bank", "SBIINB" to "SBI", "SBICRD" to "SBI Card",
-        "AXISBK" to "Axis Bank", "KOTAKB" to "Kotak Bank", "AIRTEL" to "Airtel", "JIOINF" to "Jio", "VIINFO" to "Vi",
-        "KSEBOK" to "KSEB", "KSEBLT" to "KSEB", "BSNLIN" to "BSNL", "IDFCFB" to "IDFC First", "BAJAJF" to "Bajaj Finance",
-        "ACTFBR" to "ACT Fibernet", "TATAPL" to "Tata Play", "IRCTCI" to "IRCTC",
-    )
-
-    fun prettyHeader(h: String): String = KNOWN[h.uppercase()] ?: h.lowercase().replaceFirstChar { it.uppercase() }
+    fun prettyHeader(h: String): String = Extractors.prettyHeader(h)
 
     /** Extracts a reminder from one SMS (if any), stores it and schedules notifications. */
     suspend fun process(

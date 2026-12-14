@@ -5,12 +5,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+val DEFAULT_QUICK_REPLIES = listOf("OK", "Thanks!", "On my way", "Call you later", "Busy now, will text soon", "Yes", "No")
+
 data class Prefs(
     val otpAutoDelete: Boolean = false,
     val otpRetentionHours: Int = 24,
     val otpAutoCopy: Boolean = false,
     val silentPromotions: Boolean = true,
     val hideBlocked: Boolean = true,
+    /** "SYSTEM" = Material You wallpaper colours, otherwise an AppIcon theme name (MIDNIGHT, TEAL…). */
+    val theme: String = "MIDNIGHT",
+    /** SYSTEM, LIGHT or DARK. */
+    val darkMode: String = "SYSTEM",
+    /** Subscription id used to send; -1 = phone's default SMS SIM. */
+    val defaultSubId: Int = -1,
+    val swipeTabs: Boolean = true,
+    val financeLock: Boolean = false,
+    val quickReplies: Boolean = true,
+    val quickReplyList: List<String> = DEFAULT_QUICK_REPLIES,
 )
 
 class Settings(context: Context) {
@@ -25,6 +37,13 @@ class Settings(context: Context) {
         otpAutoCopy = sp.getBoolean("otpAutoCopy", false),
         silentPromotions = sp.getBoolean("silentPromotions", true),
         hideBlocked = sp.getBoolean("hideBlocked", true),
+        theme = sp.getString("theme", "MIDNIGHT") ?: "MIDNIGHT",
+        darkMode = sp.getString("darkMode", "SYSTEM") ?: "SYSTEM",
+        defaultSubId = sp.getInt("defaultSubId", -1),
+        swipeTabs = sp.getBoolean("swipeTabs", true),
+        financeLock = sp.getBoolean("financeLock", false),
+        quickReplies = sp.getBoolean("quickReplies", true),
+        quickReplyList = sp.getString("quickReplyList", null)?.split("\n")?.filter { it.isNotBlank() } ?: DEFAULT_QUICK_REPLIES,
     )
 
     fun update(block: (Prefs) -> Prefs) {
@@ -35,6 +54,13 @@ class Settings(context: Context) {
             .putBoolean("otpAutoCopy", p.otpAutoCopy)
             .putBoolean("silentPromotions", p.silentPromotions)
             .putBoolean("hideBlocked", p.hideBlocked)
+            .putString("theme", p.theme)
+            .putString("darkMode", p.darkMode)
+            .putInt("defaultSubId", p.defaultSubId)
+            .putBoolean("swipeTabs", p.swipeTabs)
+            .putBoolean("financeLock", p.financeLock)
+            .putBoolean("quickReplies", p.quickReplies)
+            .putString("quickReplyList", p.quickReplyList.joinToString("\n"))
             .apply()
         _state.value = p
     }

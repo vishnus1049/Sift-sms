@@ -37,6 +37,10 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,7 +101,8 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
     val address by vm.address.collectAsStateWithLifecycle()
     val starred by vm.starredIds.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf(initialDraft.orEmpty()) }
-    var simIndex by rememberSaveable { mutableIntStateOf(0) }
+    var simIndex by rememberSaveable { mutableIntStateOf(vm.defaultSimIndex) }
+    val prefs by vm.prefs.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     val canReply = address.isNotBlank() && vm.sender.type == MessageClassifier.SenderType.PERSONAL
     val subId = vm.sims.getOrNull(simIndex)?.subId
@@ -140,6 +145,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
             if (canReply) {
                 Composer(
                     draft = draft, onDraft = { draft = it },
+                    quickReplies = if (prefs.quickReplies && draft.isEmpty()) prefs.quickReplyList else emptyList(),
                     simLabel = if (vm.sims.size > 1) vm.sims[simIndex].label else null,
                     onSwitchSim = { simIndex = (simIndex + 1) % vm.sims.size.coerceAtLeast(1) },
                     onSend = { vm.send(draft, subId); draft = "" },
@@ -193,8 +199,18 @@ private fun DaySeparator(millis: Long) {
 }
 
 @Composable
-private fun Composer(draft: String, onDraft: (String) -> Unit, simLabel: String?, onSwitchSim: () -> Unit, onSend: () -> Unit) {
+private fun Composer(
+    draft: String, onDraft: (String) -> Unit, quickReplies: List<String>,
+    simLabel: String?, onSwitchSim: () -> Unit, onSend: () -> Unit,
+) {
     Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        if (quickReplies.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                quickReplies.forEach { r ->
+                    SuggestionChip(onClick = { onDraft(r) }, label = { Text(r) }, shape = CircleShape)
+                }
+            }
+        }
         if (draft.length > 60) {
             val len = SmsMessage.calculateLength(draft, false)
             Text(

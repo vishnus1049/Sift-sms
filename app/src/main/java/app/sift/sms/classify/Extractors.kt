@@ -177,6 +177,103 @@ object Extractors {
         return null
     }
 
+    // ------------------------------------------------------------------ finance
+
+    data class TxnInfo(
+        val amount: Double,
+        val debit: Boolean,
+        val accountTail: String?,
+        val isCard: Boolean,
+        val balance: Double?,
+        val balanceIsLimit: Boolean,
+        val merchant: String?,
+    )
+
+    private val BANKS = mapOf(
+        "HDFCBK" to "HDFC Bank", "HDFCBN" to "HDFC Bank", "ICICIB" to "ICICI Bank", "ICICIT" to "ICICI Bank",
+        "SBIINB" to "SBI", "SBIUPI" to "SBI", "SBICRD" to "SBI Card", "ATMSBI" to "SBI", "AXISBK" to "Axis Bank",
+        "KOTAKB" to "Kotak Bank", "IDFCFB" to "IDFC First", "FEDBNK" to "Federal Bank", "FEDFIB" to "Federal Bank",
+        "SIBSMS" to "South Indian Bank", "CANBNK" to "Canara Bank", "PNBSMS" to "PNB", "BOIIND" to "Bank of India",
+        "UNIONB" to "Union Bank", "INDBNK" to "Indian Bank", "YESBNK" to "Yes Bank", "IndusB" to "IndusInd Bank",
+        "INDUSB" to "IndusInd Bank", "AUBANK" to "AU Bank", "CSBBNK" to "CSB Bank", "KVBANK" to "KVB",
+        "ESAFBK" to "ESAF Bank", "AMEXIN" to "Amex", "ONECRD" to "OneCard", "PAYTMB" to "Paytm", "JIOPBK" to "Jio Payments",
+        "AIRTEL" to "Airtel", "JIOINF" to "Jio", "VIINFO" to "Vi", "KSEBOK" to "KSEB", "KSEBLT" to "KSEB",
+        "BSNLIN" to "BSNL", "BAJAJF" to "Bajaj Finance", "ACTFBR" to "ACT Fibernet", "TATAPL" to "Tata Play", "IRCTCI" to "IRCTC",
+    )
+
+    fun prettyHeader(header: String): String =
+        BANKS[header.uppercase()] ?: BANKS[header] ?: header.lowercase().replaceFirstChar { it.uppercase() }
+
+    private val TAIL = Regex(
+        """\b(?:a/?c|acct|account|card|a/c\s*no\.?)\b[^0-9xX*]{0,18}?(?:ending(?:\s*(?:with|in))?\s*)?[:\-]?\s*[xX*.]+\s*(\d{3,6})\b|""" +
+            """\b(?:card|a/?c|account)\s*(?:no\.?\s*)?ending(?:\s*(?:with|in))?\s*[:\-]?\s*(\d{4})\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val BAL_KEY = Regex(
+        """(avl\.?\s*(?:bal|balance|lmt|limit)|available\s*(?:bal|balance|limit|credit\s*limit)|a/c\s*bal(?:ance)?|\bbal(?:ance)?\b|\blimit\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MONEY_RX = Regex(MONEY, RegexOption.IGNORE_CASE)
+    private val DEBIT_RX = Regex("""\b(debited|spent|withdrawn|paid|sent|deducted|purchase|dr\.?|used)\b""", RegexOption.IGNORE_CASE)
+    private val CREDIT_RX = Regex("""\b(credited|received|deposited|refund(?:ed)?|cr\.?)\b""", RegexOption.IGNORE_CASE)
+    private val MERCHANT_RX = listOf(
+        Regex(""";\s*([A-Za-z][A-Za-z0-9 &.'*-]{1,30}?)\s+credited""", RegexOption.IGNORE_CASE),
+        Regex("""\bat\s+([A-Za-z0-9][A-Za-z0-9 &.'*_-]{1,30}?)(?=\s+on\b|\s+via\b|\s*[.,;]|\s+avl|\s+ref|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:to|towards)\s+(?:VPA\s+)?([A-Za-z0-9][A-Za-z0-9 &.@'_-]{1,30}?)(?=\s+on\b|\s+via\b|\s+UPI|\s*[.,;(]|\s+ref|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\bfrom\s+(?:VPA\s+)?([A-Za-z0-9][A-Za-z0-9 &.@'_-]{1,30}?)(?=\s+on\b|\s+via\b|\s+UPI|\s*[.,;(]|\s+ref|$)""", RegexOption.IGNORE_CASE),
+    )
+    private val MERCHANT_STOP = Regex("""^(your|you|a/?c|ac|acct|account|card|rs|inr|bank|the|upi|xx\d*)\b""", RegexOption.IGNORE_CASE)
+
+    private fun money(s: String) = s.replace(",", "").trimEnd('.').toDoubleOrNull()
+
+    /** "debited by 250.0", "credited with INR 500", "debited for Rs 2,340.00" */
+    private val VERB_AMOUNT = Regex(
+        """\b(?:debited|credited|withdrawn|deducted|paid|received|spent)\s*(?:by|with|for|of)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Debit/credit details from a bank, card or UPI SMS. Returns null if it isn't a money movement. */
+    fun transaction(text: String): TxnInfo? {
+        val amountMatch = MONEY_RX.find(text) ?: return null
+        val debitAt = DEBIT_RX.find(text)?.range?.first
+        val creditAt = CREDIT_RX.find(text)?.range?.first
+        if (debitAt == null && creditAt == null) return null
+        val debit = when {
+            creditAt == null -> true
+            debitAt == null -> false
+            else -> debitAt <= creditAt
+        }
+        val amount = VERB_AMOUNT.find(text)?.groupValues?.get(1)?.let(::money)?.takeIf { it > 0 }
+            ?: money(amountMatch.groupValues[1]) ?: return null
+        val tailMatch = TAIL.find(text)
+        val tail = tailMatch?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
+        val isCard = tailMatch?.value?.contains("card", ignoreCase = true) == true ||
+            Regex("""\bcredit\s*card\b|\bdebit\s*card\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        var balance: Double? = null
+        var isLimit = false
+        for (k in BAL_KEY.findAll(text)) {
+            val after = text.substring(k.range.last + 1, minOf(text.length, k.range.last + 70))
+            val m = MONEY_RX.find(after) ?: continue
+            balance = money(m.groupValues[1])
+            isLimit = k.value.contains("l", ignoreCase = true) && Regex("lmt|limit", RegexOption.IGNORE_CASE).containsMatchIn(k.value)
+            break
+        }
+        val merchant = MERCHANT_RX.asSequence().mapNotNull { rx ->
+            rx.find(text)?.groupValues?.get(1)?.trim()?.trimEnd('.', ',')
+        }.firstOrNull { it.length >= 2 && !MERCHANT_STOP.containsMatchIn(it) && it.any(Char::isLetter) }
+        return TxnInfo(amount, debit, tail, isCard, balance, isLimit, merchant)
+    }
+
+    /** Balance-only messages ("Avl Bal in A/c XX4417 is INR 52,310.77"). */
+    fun balanceOnly(text: String): Pair<String?, Double>? {
+        val k = BAL_KEY.find(text) ?: return null
+        val after = text.substring(k.range.last + 1, minOf(text.length, k.range.last + 90))
+        val m = MONEY_RX.find(after) ?: return null
+        val tailMatch = TAIL.find(text)
+        val tail = tailMatch?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
+        return tail to (money(m.groupValues[1]) ?: return null)
+    }
+
     fun pretty(d: LocalDate): String =
         "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${d.year}"
 }

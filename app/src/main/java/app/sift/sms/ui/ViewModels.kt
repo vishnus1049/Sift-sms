@@ -90,6 +90,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         sp.edit().putLong("lastBackfill", System.currentTimeMillis()).apply()
     }
 
+    // ---- finance
+
+    private val _finance = MutableStateFlow<app.sift.sms.data.FinanceOverview?>(null)
+    val finance: StateFlow<app.sift.sms.data.FinanceOverview?> = _finance.asStateFlow()
+    private var financeJob: Job? = null
+    /** Unlocked with fingerprint / screen lock for this app session. */
+    val financeUnlocked = MutableStateFlow(false)
+
+    fun loadFinance() {
+        if (financeJob?.isActive == true) return
+        financeJob = viewModelScope.launch { _finance.value = runCatching { repo.finance() }.getOrNull() }
+    }
+
+    fun clearThreadRule(threadId: Long) = viewModelScope.launch {
+        val cur = dao.override(threadId) ?: return@launch
+        dao.setOverride(cur.copy(tab = null)); refresh()
+    }
+
+    suspend fun threadRules(): List<Pair<Conversation, MessageClassifier.Tab>> {
+        val overrides = dao.overrides().filter { it.tab != null }.associateBy { it.threadId }
+        return conversations.value.mapNotNull { c ->
+            val t = overrides[c.threadId]?.tab?.let { runCatching { MessageClassifier.Tab.valueOf(it) }.getOrNull() } ?: return@mapNotNull null
+            c to t
+        }
+    }
+
     // ---- backup & restore
 
     data class BackupState(val running: Boolean = false, val label: String = "", val done: Int = 0, val total: Int = 0, val result: String? = null)
@@ -199,6 +225,14 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
     private val _title = MutableStateFlow("")
     val title: StateFlow<String> = _title.asStateFlow()
     val sims: List<SimInfo> = repo.sims()
+    val prefs = s.settings.state
+
+    /** Index into [sims] to preselect: the SIM chosen in Settings, else the phone's default SMS SIM. */
+    val defaultSimIndex: Int = run {
+        val wanted = s.settings.current.defaultSubId.takeIf { it >= 0 }
+            ?: runCatching { android.telephony.SubscriptionManager.getDefaultSmsSubscriptionId() }.getOrDefault(-1)
+        sims.indexOfFirst { it.subId == wanted }.coerceAtLeast(0)
+    }
     val starredIds = dao.starredIds().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private var job: Job? = null

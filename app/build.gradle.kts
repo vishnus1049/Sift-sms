@@ -13,8 +13,8 @@ android {
         applicationId = "app.sift.sms"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
     }
 
     signingConfigs {
@@ -58,6 +58,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.biometric)
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)
 }

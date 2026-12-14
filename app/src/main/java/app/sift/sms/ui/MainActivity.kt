@@ -8,7 +8,10 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Telephony
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.viewModels
+import android.graphics.Color as AColor
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,15 +66,16 @@ import app.sift.sms.ui.inbox.UpcomingScreen
 import app.sift.sms.ui.search.NewMessageScreen
 import app.sift.sms.ui.search.SearchScreen
 import app.sift.sms.ui.settings.SettingsScreen
+import app.sift.sms.ui.settings.MessageRulesScreen
 import app.sift.sms.ui.settings.SpamScreen
-import app.sift.sms.ui.settings.StarredScreen
 import app.sift.sms.ui.theme.SiftTheme
+import app.sift.sms.ui.theme.isDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     companion object {
         const val ACTION_OPEN_THREAD = "app.sift.sms.OPEN_THREAD"
         const val EXTRA_THREAD_ID = "thread_id"
@@ -101,7 +105,15 @@ class MainActivity : ComponentActivity() {
         checkDefault()
         handleIntent(intent)
         setContent {
-            SiftTheme {
+            val prefs by sift.settings.state.collectAsStateWithLifecycle()
+            val dark = isDark(prefs)
+            LaunchedEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) SystemBarStyle.dark(AColor.TRANSPARENT) else SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(AColor.TRANSPARENT) else SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT),
+                )
+            }
+            SiftTheme(prefs) {
                 Surface(Modifier.fillMaxSize()) {
                     if (isDefault) SiftNavHost(pendingRoute) else Onboarding(roleStatus, ::requestDefault, ::openDefaultAppsSettings)
                 }
@@ -112,6 +124,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         checkDefault()
+    }
+
+    private val mainVm: MainViewModel by viewModels()
+
+    override fun onStop() {
+        super.onStop()
+        // Lock Finance again whenever the app leaves the screen.
+        if (!isChangingConfigurations) mainVm.financeUnlocked.value = false
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -198,8 +218,7 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
             InboxScreen(
                 vm = mainVm, openThread = open, newMessage = { nav.navigate("new?body=") },
                 openSearch = { nav.navigate("search") }, openSettings = { nav.navigate("settings") },
-                openSpam = { nav.navigate("spam") }, openStarred = { nav.navigate("starred") },
-                openUpcoming = { nav.navigate("upcoming") },
+                openSpam = { nav.navigate("spam") },
             )
         }
         composable(
@@ -223,10 +242,10 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
             })
         }
         composable("search") { SearchScreen(onBack = { nav.popBackStack() }, openThread = open) }
-        composable("settings") { SettingsScreen(mainVm, onBack = { nav.popBackStack() }) }
+        composable("settings") { SettingsScreen(mainVm, onBack = { nav.popBackStack() }, openRules = { nav.navigate("rules") }) }
+        composable("rules") { MessageRulesScreen(mainVm, onBack = { nav.popBackStack() }) }
         composable("spam") { SpamScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
         composable("upcoming") { UpcomingScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
-        composable("starred") { StarredScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
     }
 }
 

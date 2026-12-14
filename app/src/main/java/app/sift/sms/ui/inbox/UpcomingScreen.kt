@@ -58,10 +58,6 @@ fun reminderIcon(kind: String): ImageVector = when (kind) {
 
 @Composable
 fun UpcomingScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> Unit) {
-    val upcoming by vm.upcoming.collectAsStateWithLifecycle()
-    val past by vm.pastReminders.collectAsStateWithLifecycle()
-    val bills = upcoming.filter { it.isBill }
-    val trips = upcoming.filter { !it.isBill }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
@@ -74,8 +70,17 @@ fun UpcomingScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> 
                 scrollBehavior = scroll,
             )
         },
-    ) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+    ) { padding -> UpcomingList(vm, openThread, Modifier.padding(padding)) }
+}
+
+/** Bills & trips list; used both as a screen and as the Reminders tab. */
+@Composable
+fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifier = Modifier) {
+    val upcoming by vm.upcoming.collectAsStateWithLifecycle()
+    val past by vm.pastReminders.collectAsStateWithLifecycle()
+    val bills = upcoming.filter { it.isBill }
+    val trips = upcoming.filter { !it.isBill }
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             if (upcoming.isEmpty()) item {
                 Text(
                     "Nothing coming up. Bill due dates (cards, EMIs, electricity, mobile, broadband) and train, flight " +
@@ -95,7 +100,6 @@ fun UpcomingScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> 
                 item { SectionLabel("Done & past") }
                 itemsIndexed(past, key = { _, r -> "p${r.smsId}" }) { i, r -> ReminderRow(r, i, past.size, vm, openThread, past = true) }
             }
-        }
     }
 }
 
