@@ -1,0 +1,193 @@
+package app.sift.sms.ui
+
+import android.app.Application
+import android.database.ContentObserver
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Telephony
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.sift.sms.classify.MessageClassifier
+import app.sift.sms.data.BlockedKeyword
+import app.sift.sms.data.BlockedSender
+import app.sift.sms.data.Conversation
+import app.sift.sms.data.Message
+import app.sift.sms.data.MoneySummary
+import app.sift.sms.data.OtpItem
+import app.sift.sms.data.Prefs
+import app.sift.sms.data.SimInfo
+import app.sift.sms.data.StarredMessage
+import app.sift.sms.data.ThreadOverride
+import app.sift.sms.data.normalizeAddress
+import app.sift.sms.notify.Notifier
+import app.sift.sms.sift
+import app.sift.sms.work.OtpCleanupWorker
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** Re-runs [onChange] whenever the SMS/MMS provider changes. */
+private class ProviderWatcher(private val app: Application, callback: () -> Unit) {
+    private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = callback()
+    }
+
+    init {
+        app.contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, observer)
+        app.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
+    }
+
+    fun close() = app.contentResolver.unregisterContentObserver(observer)
+}
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val s = app.sift
+    private val repo = s.repo
+    private val dao = s.db.meta()
+
+    private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
+    val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
+    private val _otps = MutableStateFlow<List<OtpItem>>(emptyList())
+    val otps: StateFlow<List<OtpItem>> = _otps.asStateFlow()
+    private val _summary = MutableStateFlow<MoneySummary?>(null)
+    val summary: StateFlow<MoneySummary?> = _summary.asStateFlow()
+    private val _loading = MutableStateFlow(true)
+    val loading: StateFlow<Boolean> = _loading.asStateFlow()
+
+    val prefs: StateFlow<Prefs> = s.settings.state
+    val blockedSenders = dao.blockedSenders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val blockedKeywords = dao.blockedKeywords().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val starred = dao.starred().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private var job: Job? = null
+    private val watcher = ProviderWatcher(app) { refresh() }
+
+    init { refresh() }
+
+    fun refresh() {
+        job?.cancel()
+        job = viewModelScope.launch {
+            delay(120) // coalesce bursts of provider notifications
+            _conversations.value = repo.conversations()
+            _otps.value = repo.recentOtps()
+            _loading.value = false
+            _summary.value = repo.monthSummary()
+        }
+    }
+
+    fun markRead(threadId: Long) = viewModelScope.launch { repo.markRead(threadId); Notifier.cancel(getApplication(), threadId) }
+
+    fun markAllRead(threadIds: List<Long>) = viewModelScope.launch { repo.markAllRead(threadIds); refresh() }
+
+    fun delete(threadId: Long) = viewModelScope.launch { repo.deleteThread(threadId); refresh() }
+
+    fun block(c: Conversation) = viewModelScope.launch {
+        dao.block(BlockedSender(normalizeAddress(c.address)))
+        repo.markRead(c.threadId)
+        refresh()
+    }
+
+    fun unblock(address: String) = viewModelScope.launch {
+        dao.unblock(normalizeAddress(address)); dao.unblock(address); refresh()
+    }
+
+    fun moveTo(threadId: Long, tab: MessageClassifier.Tab) = viewModelScope.launch {
+        val cur = dao.override(threadId) ?: ThreadOverride(threadId)
+        dao.setOverride(cur.copy(tab = tab.name)); refresh()
+    }
+
+    fun togglePin(threadId: Long) = viewModelScope.launch {
+        val cur = dao.override(threadId) ?: ThreadOverride(threadId)
+        dao.setOverride(cur.copy(pinned = !cur.pinned)); refresh()
+    }
+
+    fun addKeyword(k: String) = viewModelScope.launch {
+        if (k.isNotBlank()) dao.addKeyword(BlockedKeyword(k.trim().lowercase())); refresh()
+    }
+
+    fun removeKeyword(k: String) = viewModelScope.launch { dao.removeKeyword(k); refresh() }
+
+    fun unstar(id: Long) = viewModelScope.launch { dao.unstar(id) }
+
+    fun updatePrefs(block: (Prefs) -> Prefs) {
+        val before = s.settings.current
+        s.settings.update(block)
+        if (before.otpAutoDelete != s.settings.current.otpAutoDelete) {
+            OtpCleanupWorker.schedule(getApplication(), s.settings.current.otpAutoDelete)
+        }
+        if (s.settings.current.otpAutoDelete) {
+            viewModelScope.launch { repo.deleteOldOtps(s.settings.current.otpRetentionHours) }
+        }
+    }
+
+    override fun onCleared() { watcher.close() }
+}
+
+class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(app) {
+    private val s = app.sift
+    private val repo = s.repo
+    private val dao = s.db.meta()
+
+    private val _messages = MutableStateFlow<List<Message>>(emptyList())
+    val messages: StateFlow<List<Message>> = _messages.asStateFlow()
+    private val _address = MutableStateFlow("")
+    val address: StateFlow<String> = _address.asStateFlow()
+    private val _title = MutableStateFlow("")
+    val title: StateFlow<String> = _title.asStateFlow()
+    val sims: List<SimInfo> = repo.sims()
+    val starredIds = dao.starredIds().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private var job: Job? = null
+    private val watcher = ProviderWatcher(app) { load() }
+
+    val sender get() = MessageClassifier.parseSender(_address.value)
+
+    init {
+        viewModelScope.launch {
+            val a = repo.addressOf(threadId).orEmpty()
+            _address.value = a
+            val sender = MessageClassifier.parseSender(a)
+            _title.value = sender.header ?: repo.contactName(a) ?: a
+        }
+        load()
+    }
+
+    private fun load() {
+        job?.cancel()
+        job = viewModelScope.launch {
+            delay(80)
+            _messages.value = repo.messages(threadId)
+            repo.markRead(threadId)
+            Notifier.cancel(getApplication(), threadId)
+        }
+    }
+
+    fun send(text: String, subId: Int?) = viewModelScope.launch {
+        val to = _address.value
+        if (to.isNotBlank() && text.isNotBlank()) repo.send(to, text.trim(), subId)
+    }
+
+    fun retry(m: Message, subId: Int?) = viewModelScope.launch {
+        repo.deleteMessage(m.id)
+        repo.send(_address.value, m.body, subId)
+    }
+
+    fun delete(m: Message) = viewModelScope.launch { repo.deleteMessage(m.id); load() }
+
+    fun deleteThread() = viewModelScope.launch { repo.deleteThread(threadId) }
+
+    fun toggleStar(m: Message) = viewModelScope.launch {
+        if (m.id in starredIds.value) dao.unstar(m.id)
+        else dao.star(StarredMessage(m.id, threadId, _address.value, m.body, m.date))
+    }
+
+    fun block() = viewModelScope.launch { dao.block(BlockedSender(normalizeAddress(_address.value))) }
+
+    override fun onCleared() { watcher.close() }
+}

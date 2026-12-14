@@ -1,0 +1,206 @@
+package app.sift.sms.ui
+
+import android.Manifest
+import android.app.Application
+import android.app.role.RoleManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Telephony
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import app.sift.sms.sift
+import app.sift.sms.ui.common.Avatar
+import app.sift.sms.ui.conversation.ConversationScreen
+import app.sift.sms.ui.inbox.InboxScreen
+import app.sift.sms.ui.search.NewMessageScreen
+import app.sift.sms.ui.search.SearchScreen
+import app.sift.sms.ui.settings.SettingsScreen
+import app.sift.sms.ui.settings.SpamScreen
+import app.sift.sms.ui.settings.StarredScreen
+import app.sift.sms.ui.theme.SiftTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    companion object {
+        const val ACTION_OPEN_THREAD = "app.sift.sms.OPEN_THREAD"
+        const val EXTRA_THREAD_ID = "thread_id"
+    }
+
+    private val pendingRoute = MutableStateFlow<String?>(null)
+    private var isDefault by mutableStateOf(false)
+
+    private val permissions = buildList {
+        add(Manifest.permission.READ_SMS); add(Manifest.permission.SEND_SMS); add(Manifest.permission.RECEIVE_SMS)
+        add(Manifest.permission.READ_CONTACTS); add(Manifest.permission.READ_PHONE_STATE)
+        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+    }.toTypedArray()
+
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+
+    private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        checkDefault()
+        if (isDefault) permLauncher.launch(permissions)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        checkDefault()
+        handleIntent(intent)
+        setContent {
+            SiftTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    if (isDefault) SiftNavHost(pendingRoute) else Onboarding(::requestDefault)
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        checkDefault()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun checkDefault() {
+        isDefault = Telephony.Sms.getDefaultSmsPackage(this) == packageName
+    }
+
+    private fun requestDefault() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rm = getSystemService(RoleManager::class.java)
+            if (rm.isRoleAvailable(RoleManager.ROLE_SMS)) roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_SMS))
+        } else {
+            @Suppress("DEPRECATION")
+            roleLauncher.launch(
+                Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, packageName),
+            )
+        }
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        intent ?: return
+        when (intent.action) {
+            ACTION_OPEN_THREAD -> intent.getLongExtra(EXTRA_THREAD_ID, -1).takeIf { it > 0 }?.let { pendingRoute.value = "thread/$it" }
+            Intent.ACTION_SENDTO, Intent.ACTION_VIEW, Intent.ACTION_SEND -> {
+                val body = intent.getStringExtra("sms_body") ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+                val address = intent.data?.schemeSpecificPart?.substringBefore("?")?.split(",", ";")?.firstOrNull()?.trim()
+                if (address.isNullOrBlank()) {
+                    pendingRoute.value = "new?body=${Uri.encode(body.orEmpty())}"
+                } else lifecycleScope.launch {
+                    val id = withContext(Dispatchers.IO) { sift.repo.threadIdFor(address) }
+                    pendingRoute.value = "thread/$id?draft=${Uri.encode(body.orEmpty())}"
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
+    val nav = rememberNavController()
+    val app = LocalContext.current.applicationContext as Application
+    val mainVm: MainViewModel = viewModel { MainViewModel(app) }
+    val pending by pendingRoute.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pending) {
+        pending?.let { nav.navigate(it) { launchSingleTop = true }; pendingRoute.value = null }
+    }
+    val open: (Long) -> Unit = { nav.navigate("thread/$it") }
+
+    NavHost(nav, startDestination = "home") {
+        composable("home") {
+            InboxScreen(
+                vm = mainVm, openThread = open, newMessage = { nav.navigate("new?body=") },
+                openSearch = { nav.navigate("search") }, openSettings = { nav.navigate("settings") },
+                openSpam = { nav.navigate("spam") }, openStarred = { nav.navigate("starred") },
+            )
+        }
+        composable(
+            "thread/{threadId}?draft={draft}",
+            arguments = listOf(
+                navArgument("threadId") { type = NavType.LongType },
+                navArgument("draft") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
+        ) { entry ->
+            val threadId = entry.arguments?.getLong("threadId") ?: return@composable
+            val vm: ThreadViewModel = viewModel(key = "thread-$threadId") { ThreadViewModel(app, threadId) }
+            ConversationScreen(vm, entry.arguments?.getString("draft"), onBack = { nav.popBackStack() })
+        }
+        composable(
+            "new?body={body}",
+            arguments = listOf(navArgument("body") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { entry ->
+            val body = entry.arguments?.getString("body").orEmpty()
+            NewMessageScreen(onBack = { nav.popBackStack() }, openThread = { id ->
+                nav.navigate("thread/$id?draft=${Uri.encode(body)}") { popUpTo("home") }
+            })
+        }
+        composable("search") { SearchScreen(onBack = { nav.popBackStack() }, openThread = open) }
+        composable("settings") { SettingsScreen(mainVm, onBack = { nav.popBackStack() }) }
+        composable("spam") { SpamScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
+        composable("starred") { StarredScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
+    }
+}
+
+@Composable
+private fun Onboarding(onSetDefault: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Avatar("Sift", size = 72)
+        Spacer(Modifier.size(24.dp))
+        Text("Your SMS, sorted", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.size(12.dp))
+        Text(
+            "Sift sorts messages into Personal, Transactions, OTPs and Promotions, all on your phone. " +
+                "No internet access, no accounts, no ads.\n\nAndroid only lets the default SMS app receive and manage messages, " +
+                "so Sift needs to be set as default. Your existing messages stay where they are and are not moved or changed.",
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.size(32.dp))
+        Button(onClick = onSetDefault, Modifier.fillMaxWidth()) { Text("Set as default SMS app") }
+    }
+}

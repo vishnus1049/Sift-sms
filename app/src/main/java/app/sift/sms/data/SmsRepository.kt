@@ -1,0 +1,458 @@
+package app.sift.sms.data
+
+import android.Manifest
+import android.app.PendingIntent
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.net.Uri
+import android.os.Build
+import android.provider.ContactsContract
+import android.provider.Telephony
+import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
+import androidx.core.content.ContextCompat
+import app.sift.sms.classify.MessageClassifier
+import app.sift.sms.classify.MessageClassifier.Result
+import app.sift.sms.classify.MessageClassifier.SenderInfo
+import app.sift.sms.classify.MessageClassifier.Tab
+import app.sift.sms.receiver.SmsStatusReceiver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+
+data class Conversation(
+    val threadId: Long,
+    val address: String,
+    val name: String?,
+    val snippet: String,
+    val date: Long,
+    val unread: Int,
+    val tab: Tab,
+    val sender: SenderInfo,
+    val result: Result,
+    val blocked: Boolean,
+    val pinned: Boolean,
+    val archived: Boolean,
+) {
+    val title: String get() = name ?: address
+    val canReply: Boolean get() = sender.type == MessageClassifier.SenderType.PERSONAL
+}
+
+enum class MsgStatus { RECEIVED, SENDING, SENT, DELIVERED, FAILED }
+
+data class Message(
+    val id: Long,
+    val threadId: Long,
+    val address: String,
+    val body: String,
+    val date: Long,
+    val incoming: Boolean,
+    val status: MsgStatus,
+    val result: Result,
+    val isMms: Boolean = false,
+    val imageUris: List<Uri> = emptyList(),
+)
+
+data class OtpItem(
+    val messageId: Long,
+    val threadId: Long,
+    val address: String,
+    val title: String,
+    val otp: String,
+    val body: String,
+    val date: Long,
+)
+
+data class SimInfo(val subId: Int, val label: String)
+
+data class MoneySummary(val spent: Double, val received: Double, val count: Int)
+
+data class ContactHit(val name: String, val number: String)
+
+class SmsRepository(private val context: Context, private val db: LocalDb) {
+    private val cr get() = context.contentResolver
+    private val nameCache = ConcurrentHashMap<String, String>()
+    private val noName = "\u0000"
+
+    // ------------------------------------------------------------ helpers
+
+    private fun has(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    private inline fun <T> Cursor?.mapAll(block: (Cursor) -> T): List<T> {
+        if (this == null) return emptyList()
+        val out = ArrayList<T>(count.coerceAtLeast(0))
+        use { while (it.moveToNext()) out += block(it) }
+        return out
+    }
+
+    private fun Cursor.str(col: String): String? = getColumnIndex(col).let { if (it < 0) null else getString(it) }
+    private fun Cursor.long(col: String): Long = getColumnIndex(col).let { if (it < 0) 0L else getLong(it) }
+    private fun Cursor.int(col: String): Int = getColumnIndex(col).let { if (it < 0) 0 else getInt(it) }
+
+    fun contactName(address: String): String? {
+        if (!has(Manifest.permission.READ_CONTACTS)) return null
+        if (address.any { it.isLetter() }) return null
+        nameCache[address]?.let { return if (it == noName) null else it }
+        val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(address))
+        val name = runCatching {
+            cr.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        }.getOrNull()
+        nameCache[address] = name ?: noName
+        return name
+    }
+
+    private fun canonicalAddresses(): Map<Long, String> =
+        cr.query(Uri.parse("content://mms-sms/canonical-addresses"), arrayOf("_id", "address"), null, null, null)
+            .mapAll { it.getLong(0) to (it.getString(1) ?: "") }.toMap()
+
+    private suspend fun isBlocked(address: String, body: String?): Boolean {
+        val dao = db.meta()
+        if (normalizeAddress(address) in dao.blockedAddresses().toSet()) return true
+        if (body == null) return false
+        return dao.blockedKeywordList().any { body.contains(it, ignoreCase = true) }
+    }
+
+    // ------------------------------------------------------------ reading
+
+    suspend fun conversations(): List<Conversation> = withContext(Dispatchers.IO) {
+        if (!has(Manifest.permission.READ_SMS)) return@withContext emptyList()
+        val addresses = canonicalAddresses()
+        val unread = cr.query(
+            Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms.THREAD_ID), "${Telephony.Sms.READ} = 0", null, null,
+        ).mapAll { it.getLong(0) }.groupingBy { it }.eachCount()
+        val overrides = db.meta().overrides().associateBy { it.threadId }
+        val blockedAddr = db.meta().blockedAddresses().toSet()
+        val keywords = db.meta().blockedKeywordList()
+
+        val threadsUri = Telephony.Threads.CONTENT_URI.buildUpon().appendQueryParameter("simple", "true").build()
+        val projection = arrayOf(
+            Telephony.Threads._ID, Telephony.Threads.DATE, Telephony.Threads.RECIPIENT_IDS,
+            Telephony.Threads.SNIPPET, Telephony.Threads.MESSAGE_COUNT,
+        )
+        cr.query(threadsUri, projection, null, null, "${Telephony.Threads.DATE} DESC").mapAll { c ->
+            val threadId = c.long(Telephony.Threads._ID)
+            val recipientIds = c.str(Telephony.Threads.RECIPIENT_IDS).orEmpty().split(" ").mapNotNull { it.toLongOrNull() }
+            val address = recipientIds.mapNotNull { addresses[it] }.joinToString(", ").ifEmpty { "Unknown" }
+            val snippet = c.str(Telephony.Threads.SNIPPET).orEmpty()
+            val count = c.int(Telephony.Threads.MESSAGE_COUNT)
+            if (count == 0) return@mapAll null
+            val sender = MessageClassifier.parseSender(address.substringBefore(","))
+            val result = MessageClassifier.classify(sender, snippet)
+            val ov = overrides[threadId]
+            val tab = ov?.tab?.let { runCatching { Tab.valueOf(it) }.getOrNull() }
+                ?: MessageClassifier.tabFor(sender, snippet)
+            val blocked = normalizeAddress(address) in blockedAddr ||
+                keywords.any { snippet.contains(it, ignoreCase = true) }
+            Conversation(
+                threadId = threadId,
+                address = address,
+                name = if (sender.type == MessageClassifier.SenderType.PERSONAL) contactName(address) else null,
+                snippet = snippet.ifEmpty { "Media message" },
+                date = c.long(Telephony.Threads.DATE),
+                unread = unread[threadId] ?: 0,
+                tab = tab,
+                sender = sender,
+                result = result,
+                blocked = blocked,
+                pinned = ov?.pinned == true,
+                archived = ov?.archived == true,
+            )
+        }.filterNotNull()
+    }
+
+    suspend fun messages(threadId: Long): List<Message> = withContext(Dispatchers.IO) {
+        val sms = cr.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(
+                Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE,
+                Telephony.Sms.TYPE, Telephony.Sms.STATUS,
+            ),
+            "${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadId.toString()), "${Telephony.Sms.DATE} ASC",
+        ).mapAll { c ->
+            val address = c.str(Telephony.Sms.ADDRESS).orEmpty()
+            val body = c.str(Telephony.Sms.BODY).orEmpty()
+            val type = c.int(Telephony.Sms.TYPE)
+            val incoming = type == Telephony.Sms.MESSAGE_TYPE_INBOX
+            val status = when {
+                incoming -> MsgStatus.RECEIVED
+                type == Telephony.Sms.MESSAGE_TYPE_FAILED -> MsgStatus.FAILED
+                type == Telephony.Sms.MESSAGE_TYPE_OUTBOX || type == Telephony.Sms.MESSAGE_TYPE_QUEUED -> MsgStatus.SENDING
+                c.int(Telephony.Sms.STATUS) == Telephony.Sms.STATUS_COMPLETE -> MsgStatus.DELIVERED
+                else -> MsgStatus.SENT
+            }
+            Message(
+                id = c.long(Telephony.Sms._ID), threadId = threadId, address = address, body = body,
+                date = c.long(Telephony.Sms.DATE), incoming = incoming, status = status,
+                result = MessageClassifier.classify(MessageClassifier.parseSender(address), body),
+            )
+        }
+        (sms + mmsMessages(threadId)).sortedBy { it.date }
+    }
+
+    private fun mmsMessages(threadId: Long): List<Message> =
+        cr.query(
+            Telephony.Mms.CONTENT_URI, arrayOf(Telephony.Mms._ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX),
+            "${Telephony.Mms.THREAD_ID} = ?", arrayOf(threadId.toString()), null,
+        ).mapAll { c ->
+            val id = c.long(Telephony.Mms._ID)
+            val texts = mutableListOf<String>()
+            val images = mutableListOf<Uri>()
+            cr.query(Uri.parse("content://mms/part"), arrayOf("_id", "ct", "text"), "mid = ?", arrayOf(id.toString()), null)
+                ?.use { p ->
+                    while (p.moveToNext()) {
+                        val ct = p.str("ct").orEmpty()
+                        if (ct == "text/plain") {
+                            p.str("text")?.let { t -> texts.add(t) }
+                        } else if (ct.startsWith("image/")) {
+                            images.add(Uri.parse("content://mms/part/${p.long("_id")}"))
+                        }
+                    }
+                }
+            val body = texts.joinToString("\n")
+            Message(
+                id = -id, threadId = threadId, address = "", body = body,
+                date = c.long(Telephony.Mms.DATE) * 1000, // MMS dates are in seconds
+                incoming = c.int(Telephony.Mms.MESSAGE_BOX) == Telephony.Mms.MESSAGE_BOX_INBOX,
+                status = MsgStatus.SENT, result = Result(MessageClassifier.Category.OTHER),
+                isMms = true, imageUris = images,
+            )
+        }
+
+    suspend fun recentOtps(hours: Int = 48): List<OtpItem> = withContext(Dispatchers.IO) {
+        if (!has(Manifest.permission.READ_SMS)) return@withContext emptyList()
+        val since = System.currentTimeMillis() - hours * 3_600_000L
+        cr.query(
+            Telephony.Sms.Inbox.CONTENT_URI,
+            arrayOf(Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+            "${Telephony.Sms.DATE} > ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} DESC",
+        ).mapAll { c ->
+            val address = c.str(Telephony.Sms.ADDRESS).orEmpty()
+            val body = c.str(Telephony.Sms.BODY).orEmpty()
+            val sender = MessageClassifier.parseSender(address)
+            val r = MessageClassifier.classify(sender, body)
+            if (r.category != MessageClassifier.Category.OTP || r.otp == null) return@mapAll null
+            OtpItem(
+                messageId = c.long(Telephony.Sms._ID), threadId = c.long(Telephony.Sms.THREAD_ID),
+                address = address, title = sender.header ?: contactName(address) ?: address,
+                otp = r.otp, body = body, date = c.long(Telephony.Sms.DATE),
+            )
+        }.filterNotNull()
+    }
+
+    /** Approximate debits/credits this calendar month, parsed from bank/UPI SMS. */
+    suspend fun monthSummary(): MoneySummary = withContext(Dispatchers.IO) {
+        if (!has(Manifest.permission.READ_SMS)) return@withContext MoneySummary(0.0, 0.0, 0)
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.DAY_OF_MONTH, 1); set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }
+        var spent = 0.0
+        var received = 0.0
+        var count = 0
+        cr.query(
+            Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+            "${Telephony.Sms.DATE} >= ?", arrayOf(cal.timeInMillis.toString()), null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val sender = MessageClassifier.parseSender(c.getString(0).orEmpty())
+                if (sender.type != MessageClassifier.SenderType.BUSINESS) continue
+                val r = MessageClassifier.classify(sender, c.getString(1).orEmpty())
+                val money = r.money ?: continue
+                if (r.category != MessageClassifier.Category.TRANSACTION) continue
+                val amt = money.amount.replace(",", "").toDoubleOrNull() ?: continue
+                when (money.direction) {
+                    MessageClassifier.Direction.DEBIT -> { spent += amt; count++ }
+                    MessageClassifier.Direction.CREDIT -> { received += amt; count++ }
+                    null -> Unit
+                }
+            }
+        }
+        MoneySummary(spent, received, count)
+    }
+
+    suspend fun search(query: String): List<Message> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext emptyList()
+        cr.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
+            "${Telephony.Sms.BODY} LIKE ? OR ${Telephony.Sms.ADDRESS} LIKE ?", arrayOf("%$query%", "%$query%"),
+            "${Telephony.Sms.DATE} DESC",
+        ).mapAll { c ->
+            val address = c.str(Telephony.Sms.ADDRESS).orEmpty()
+            val body = c.str(Telephony.Sms.BODY).orEmpty()
+            Message(
+                id = c.long(Telephony.Sms._ID), threadId = c.long(Telephony.Sms.THREAD_ID), address = address,
+                body = body, date = c.long(Telephony.Sms.DATE),
+                incoming = c.int(Telephony.Sms.TYPE) == Telephony.Sms.MESSAGE_TYPE_INBOX,
+                status = MsgStatus.SENT,
+                result = MessageClassifier.classify(MessageClassifier.parseSender(address), body),
+            )
+        }.take(300)
+    }
+
+    suspend fun searchContacts(q: String): List<ContactHit> = withContext(Dispatchers.IO) {
+        if (q.isBlank() || !has(Manifest.permission.READ_CONTACTS)) return@withContext emptyList()
+        val uri = Uri.withAppendedPath(ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI, Uri.encode(q))
+        cr.query(
+            uri,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null, null, null,
+        ).mapAll { ContactHit(it.getString(0).orEmpty(), it.getString(1).orEmpty()) }
+            .distinctBy { it.number.filter(Char::isDigit).takeLast(10) }
+            .take(20)
+    }
+
+    fun threadIdFor(address: String): Long = Telephony.Threads.getOrCreateThreadId(context, address)
+
+    suspend fun addressOf(threadId: Long): String? = withContext(Dispatchers.IO) {
+        cr.query(
+            Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS),
+            "${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadId.toString()), "${Telephony.Sms.DATE} DESC",
+        )?.use { if (it.moveToFirst()) it.getString(0) else null }
+            ?: conversations().firstOrNull { it.threadId == threadId }?.address
+    }
+
+    // ------------------------------------------------------------ writing (default SMS app only)
+
+    suspend fun markRead(threadId: Long) = withContext(Dispatchers.IO) {
+        val v = ContentValues().apply { put(Telephony.Sms.READ, 1); put(Telephony.Sms.SEEN, 1) }
+        runCatching {
+            cr.update(Telephony.Sms.CONTENT_URI, v, "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.READ} = 0", arrayOf(threadId.toString()))
+            val mv = ContentValues().apply { put(Telephony.Mms.READ, 1); put(Telephony.Mms.SEEN, 1) }
+            cr.update(Telephony.Mms.CONTENT_URI, mv, "${Telephony.Mms.THREAD_ID} = ? AND ${Telephony.Mms.READ} = 0", arrayOf(threadId.toString()))
+        }
+    }
+
+    suspend fun markAllRead(threadIds: List<Long>) = threadIds.forEach { markRead(it) }
+
+    suspend fun deleteThread(threadId: Long) = withContext(Dispatchers.IO) {
+        runCatching { cr.delete(ContentUris.withAppendedId(Telephony.Threads.CONTENT_URI, threadId), null, null) }
+    }
+
+    suspend fun deleteMessage(id: Long) = withContext(Dispatchers.IO) {
+        val uri = if (id < 0) ContentUris.withAppendedId(Telephony.Mms.CONTENT_URI, -id)
+        else ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id)
+        runCatching { cr.delete(uri, null, null) }
+        db.meta().unstar(id)
+    }
+
+    /** Stores an incoming SMS. Returns (uri, threadId). */
+    suspend fun insertIncoming(address: String, body: String, sentAt: Long, subId: Int): Pair<Uri, Long>? =
+        withContext(Dispatchers.IO) {
+            val v = ContentValues().apply {
+                put(Telephony.Sms.ADDRESS, address)
+                put(Telephony.Sms.BODY, body)
+                put(Telephony.Sms.DATE, System.currentTimeMillis())
+                put(Telephony.Sms.DATE_SENT, sentAt)
+                put(Telephony.Sms.READ, 0)
+                put(Telephony.Sms.SEEN, 0)
+                put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_INBOX)
+                if (subId >= 0) put(Telephony.Sms.SUBSCRIPTION_ID, subId)
+            }
+            val uri = cr.insert(Telephony.Sms.Inbox.CONTENT_URI, v) ?: return@withContext null
+            val threadId = cr.query(uri, arrayOf(Telephony.Sms.THREAD_ID), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: threadIdFor(address)
+            uri to threadId
+        }
+
+    suspend fun shouldBlock(address: String, body: String) = isBlocked(address, body)
+
+    @android.annotation.SuppressLint("MissingPermission")
+    fun sims(): List<SimInfo> {
+        if (!has(Manifest.permission.READ_PHONE_STATE)) return emptyList()
+        return runCatching {
+            val sm = context.getSystemService(SubscriptionManager::class.java)
+            sm.activeSubscriptionInfoList.orEmpty().map {
+                SimInfo(it.subscriptionId, "SIM ${it.simSlotIndex + 1} · ${it.displayName}")
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun smsManager(subId: Int?): SmsManager =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val base = context.getSystemService(SmsManager::class.java)
+            if (subId != null && subId >= 0) base.createForSubscriptionId(subId) else base
+        } else {
+            if (subId != null && subId >= 0) SmsManager.getSmsManagerForSubscriptionId(subId) else SmsManager.getDefault()
+        }
+
+    /** Sends an SMS and records it in the Sent box; status is updated by [SmsStatusReceiver]. */
+    suspend fun send(address: String, body: String, subId: Int? = null): Uri? = withContext(Dispatchers.IO) {
+        val v = ContentValues().apply {
+            put(Telephony.Sms.ADDRESS, address)
+            put(Telephony.Sms.BODY, body)
+            put(Telephony.Sms.DATE, System.currentTimeMillis())
+            put(Telephony.Sms.READ, 1)
+            put(Telephony.Sms.SEEN, 1)
+            put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
+            put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_PENDING)
+            if (subId != null && subId >= 0) put(Telephony.Sms.SUBSCRIPTION_ID, subId)
+        }
+        val uri = cr.insert(Telephony.Sms.Outbox.CONTENT_URI, v) ?: return@withContext null
+        val manager = smsManager(subId)
+        val parts = manager.divideMessage(body)
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val sent = ArrayList<PendingIntent>()
+        val delivered = ArrayList<PendingIntent?>()
+        parts.indices.forEach { i ->
+            val si = Intent(context, SmsStatusReceiver::class.java)
+                .setAction(SmsStatusReceiver.ACTION_SENT).setData(uri)
+                .putExtra(SmsStatusReceiver.EXTRA_PART, i).putExtra(SmsStatusReceiver.EXTRA_PARTS, parts.size)
+            sent += PendingIntent.getBroadcast(context, i, si, flags)
+            delivered += if (i == parts.lastIndex) PendingIntent.getBroadcast(
+                context, 1000 + i,
+                Intent(context, SmsStatusReceiver::class.java).setAction(SmsStatusReceiver.ACTION_DELIVERED).setData(uri),
+                flags,
+            ) else null
+        }
+        try {
+            if (parts.size == 1) manager.sendTextMessage(address, null, body, sent[0], delivered[0])
+            else manager.sendMultipartTextMessage(address, null, parts, sent, delivered)
+        } catch (e: Exception) {
+            markSendResult(uri, success = false)
+        }
+        uri
+    }
+
+    fun markSendResult(uri: Uri, success: Boolean) {
+        val v = ContentValues().apply {
+            put(Telephony.Sms.TYPE, if (success) Telephony.Sms.MESSAGE_TYPE_SENT else Telephony.Sms.MESSAGE_TYPE_FAILED)
+            if (!success) put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_FAILED)
+        }
+        runCatching { cr.update(uri, v, null, null) }
+    }
+
+    fun markDelivered(uri: Uri) {
+        val v = ContentValues().apply { put(Telephony.Sms.STATUS, Telephony.Sms.STATUS_COMPLETE) }
+        runCatching { cr.update(uri, v, null, null) }
+    }
+
+    fun currentType(uri: Uri): Int? =
+        cr.query(uri, arrayOf(Telephony.Sms.TYPE), null, null, null)?.use { if (it.moveToFirst()) it.getInt(0) else null }
+
+    /** Deletes OTP messages older than [retentionHours]. Starred messages are kept. */
+    suspend fun deleteOldOtps(retentionHours: Int): Int = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - retentionHours * 3_600_000L
+        val windowStart = cutoff - 30L * 24 * 3_600_000L // only scan the last month for speed
+        val starred = db.meta().starredIdsOnce().toSet()
+        val ids = cr.query(
+            Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+            "${Telephony.Sms.DATE} < ? AND ${Telephony.Sms.DATE} > ?", arrayOf(cutoff.toString(), windowStart.toString()), null,
+        ).mapAll { c ->
+            val id = c.long(Telephony.Sms._ID)
+            val r = MessageClassifier.classify(
+                MessageClassifier.parseSender(c.str(Telephony.Sms.ADDRESS).orEmpty()), c.str(Telephony.Sms.BODY).orEmpty(),
+            )
+            if (r.category == MessageClassifier.Category.OTP && id !in starred) id else null
+        }.filterNotNull()
+        ids.sumOf { id -> runCatching { cr.delete(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id), null, null) }.getOrDefault(0) }
+    }
+}

@@ -1,0 +1,139 @@
+package app.sift.sms.notify
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PersistableBundle
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
+import app.sift.sms.R
+import app.sift.sms.classify.MessageClassifier.Category
+import app.sift.sms.classify.MessageClassifier.Result
+import app.sift.sms.classify.MessageClassifier.Tab
+import app.sift.sms.receiver.NotificationActionReceiver
+import app.sift.sms.ui.MainActivity
+
+object Notifier {
+    const val CH_PERSONAL = "personal"
+    const val CH_OTP = "otp"
+    const val CH_TXN = "transactions"
+    const val CH_PROMO = "promotions"
+    const val CH_SYSTEM = "system"
+    const val KEY_REPLY = "reply_text"
+
+    fun createChannels(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        listOf(
+            NotificationChannel(CH_PERSONAL, "Personal messages", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(CH_OTP, "OTPs", NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(CH_TXN, "Transactions & bills", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CH_PROMO, "Promotions", NotificationManager.IMPORTANCE_MIN),
+            NotificationChannel(CH_SYSTEM, "App status", NotificationManager.IMPORTANCE_LOW),
+        ).forEach(nm::createNotificationChannel)
+    }
+
+    private fun canNotify(context: Context) =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    fun openThreadIntent(context: Context, threadId: Long): PendingIntent =
+        PendingIntent.getActivity(
+            context, threadId.toInt(),
+            Intent(context, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_OPEN_THREAD)
+                .putExtra(MainActivity.EXTRA_THREAD_ID, threadId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    private fun action(context: Context, action: String, threadId: Long, extras: Intent.() -> Unit = {}, mutable: Boolean = false): PendingIntent {
+        val i = Intent(context, NotificationActionReceiver::class.java)
+            .setAction(action)
+            .putExtra(MainActivity.EXTRA_THREAD_ID, threadId)
+            .apply(extras)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
+        return PendingIntent.getBroadcast(context, (threadId.toInt() * 10) + action.hashCode() % 10, i, flags)
+    }
+
+    fun showIncoming(
+        context: Context,
+        threadId: Long,
+        address: String,
+        title: String,
+        body: String,
+        tab: Tab,
+        result: Result,
+        silentPromotions: Boolean,
+    ) {
+        if (!canNotify(context)) return
+        val channel = when {
+            result.category == Category.OTP -> CH_OTP
+            tab == Tab.PERSONAL -> CH_PERSONAL
+            tab == Tab.PROMOTIONS -> CH_PROMO
+            else -> CH_TXN
+        }
+        if (channel == CH_PROMO && silentPromotions) return
+
+        val b = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openThreadIntent(context, threadId))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setWhen(System.currentTimeMillis())
+            .addAction(0, "Mark read", action(context, NotificationActionReceiver.ACTION_MARK_READ, threadId))
+
+        if (result.otp != null) {
+            b.setContentTitle("OTP ${result.otp} · $title")
+            b.addAction(
+                0, "Copy ${result.otp}",
+                action(context, NotificationActionReceiver.ACTION_COPY_OTP, threadId, { putExtra(NotificationActionReceiver.EXTRA_OTP, result.otp) }),
+            )
+            b.setTimeoutAfter(15 * 60_000L) // OTP notifications expire on their own
+        }
+        if (tab == Tab.PERSONAL && result.otp == null) {
+            val remoteInput = RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build()
+            val reply = NotificationCompat.Action.Builder(
+                0, "Reply",
+                action(context, NotificationActionReceiver.ACTION_REPLY, threadId, { putExtra(NotificationActionReceiver.EXTRA_ADDRESS, address) }, mutable = true),
+            ).addRemoteInput(remoteInput).setAllowGeneratedReplies(true).build()
+            b.addAction(reply)
+        }
+        @Suppress("MissingPermission")
+        NotificationManagerCompat.from(context).notify(threadId.toInt(), b.build())
+    }
+
+    fun cancel(context: Context, threadId: Long) = NotificationManagerCompat.from(context).cancel(threadId.toInt())
+
+    fun showSimple(context: Context, id: Int, title: String, text: String) {
+        if (!canNotify(context)) return
+        val b = NotificationCompat.Builder(context, CH_SYSTEM)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title).setContentText(text).setAutoCancel(true)
+        @Suppress("MissingPermission")
+        NotificationManagerCompat.from(context).notify(id, b.build())
+    }
+
+    /** Copies an OTP; flagged sensitive so Android 13+ hides it in the clipboard preview. */
+    fun copyToClipboard(context: Context, label: String, text: String) {
+        val cm = context.getSystemService(ClipboardManager::class.java)
+        val clip = ClipData.newPlainText(label, text)
+        if (Build.VERSION.SDK_INT >= 33) {
+            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        }
+        cm.setPrimaryClip(clip)
+    }
+}

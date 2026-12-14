@@ -1,0 +1,119 @@
+package app.sift.sms.ui.common
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.sift.sms.classify.MessageClassifier
+import app.sift.sms.classify.MessageClassifier.Category
+import app.sift.sms.ui.theme.Credit
+import app.sift.sms.ui.theme.Debit
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private val avatarColors = listOf(
+    Color(0xFF00897B), Color(0xFF5E35B1), Color(0xFFD81B60), Color(0xFF3949AB),
+    Color(0xFFF4511E), Color(0xFF6D4C41), Color(0xFF039BE5), Color(0xFF7CB342),
+)
+
+@Composable
+fun Avatar(label: String, modifier: Modifier = Modifier, size: Int = 44) {
+    val letter = label.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() ?: '#'
+    val color = avatarColors[(label.hashCode() and 0x7fffffff) % avatarColors.size]
+    Box(modifier.size(size.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+        Text(letter.toString(), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size / 2.4).sp)
+    }
+}
+
+@Composable
+fun CategoryChip(result: MessageClassifier.Result) {
+    val (text, color) = when (result.category) {
+        Category.OTP -> "OTP ${result.otp}" to MaterialTheme.colorScheme.primary
+        Category.TRANSACTION -> {
+            val m = result.money ?: return
+            when (m.direction) {
+                MessageClassifier.Direction.DEBIT -> "−₹${m.amount}" to Debit
+                MessageClassifier.Direction.CREDIT -> "+₹${m.amount}" to Credit
+                null -> "₹${m.amount}" to MaterialTheme.colorScheme.secondary
+            }
+        }
+        Category.BILL -> (result.money?.let { "Bill ₹${it.amount}" } ?: "Bill") to Color(0xFFEF6C00)
+        Category.TRAVEL -> "Travel" to Color(0xFF1565C0)
+        else -> return
+    }
+    Text(
+        text,
+        color = color,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier
+            .background(color.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+fun formatTime(millis: Long, full: Boolean = false): String {
+    val now = Calendar.getInstance()
+    val then = Calendar.getInstance().apply { timeInMillis = millis }
+    val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+    val sameYear = now.get(Calendar.YEAR) == then.get(Calendar.YEAR)
+    val pattern = when {
+        full && sameDay -> "h:mm a"
+        full && sameYear -> "d MMM, h:mm a"
+        full -> "d MMM yyyy, h:mm a"
+        sameDay -> "h:mm a"
+        sameYear -> "d MMM"
+        else -> "d/M/yy"
+    }
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
+}
+
+private val URL = Regex("""(https?://\S+|www\.\S+|\b[a-z0-9-]+\.(?:in|com|co|me|ly|io|app|org|net)/\S*)""", RegexOption.IGNORE_CASE)
+
+/** Message text with tappable links and optional search highlight. */
+fun richText(body: String, linkColor: Color, highlight: String? = null): AnnotatedString = buildAnnotatedString {
+    var i = 0
+    for (m in URL.findAll(body)) {
+        appendHighlighted(body.substring(i, m.range.first), highlight)
+        val raw = m.value.trimEnd('.', ',', ')')
+        val url = if (raw.startsWith("http", ignoreCase = true)) raw else "https://$raw"
+        withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)))) {
+            append(raw)
+        }
+        i = m.range.first + raw.length
+    }
+    appendHighlighted(body.substring(i), highlight)
+}
+
+private fun AnnotatedString.Builder.appendHighlighted(text: String, q: String?) {
+    if (q.isNullOrBlank()) { append(text); return }
+    var i = 0
+    while (true) {
+        val j = text.indexOf(q, i, ignoreCase = true)
+        if (j < 0) { append(text.substring(i)); return }
+        append(text.substring(i, j))
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold, background = Color(0x55FFC107))) { append(text.substring(j, j + q.length)) }
+        i = j + q.length
+    }
+}

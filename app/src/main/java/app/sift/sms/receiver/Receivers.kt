@@ -1,0 +1,141 @@
+package app.sift.sms.receiver
+
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.provider.Telephony
+import android.widget.Toast
+import androidx.core.app.RemoteInput
+import app.sift.sms.classify.MessageClassifier
+import app.sift.sms.notify.Notifier
+import app.sift.sms.sift
+import app.sift.sms.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+/** Runs [block] off the main thread while keeping the broadcast alive. */
+private fun BroadcastReceiver.runAsync(block: suspend () -> Unit) {
+    val pending = goAsync()
+    receiverScope.launch {
+        try { block() } finally { pending.finish() }
+    }
+}
+
+/** Incoming SMS (only delivered to the default SMS app). */
+class SmsDeliverReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_DELIVER_ACTION) return
+        val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
+        if (parts.isEmpty()) return
+        val address = parts[0].displayOriginatingAddress ?: parts[0].originatingAddress ?: return
+        val body = parts.joinToString("") { it.displayMessageBody ?: it.messageBody.orEmpty() }
+        val sentAt = parts[0].timestampMillis
+        val subId = intent.getIntExtra("subscription", intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1))
+
+        runAsync {
+            val app = context.sift
+            val (_, threadId) = app.repo.insertIncoming(address, body, sentAt, subId) ?: return@runAsync
+            if (app.repo.shouldBlock(address, body)) return@runAsync // stored silently in Spam
+
+            val sender = MessageClassifier.parseSender(address)
+            val result = MessageClassifier.classify(sender, body)
+            val tab = app.db.meta().override(threadId)?.tab
+                ?.let { runCatching { MessageClassifier.Tab.valueOf(it) }.getOrNull() }
+                ?: MessageClassifier.tabFor(sender, body)
+            val title = sender.header ?: app.repo.contactName(address) ?: address
+            val prefs = app.settings.current
+
+            val otp = result.otp
+            if (otp != null && prefs.otpAutoCopy) {
+                Handler(Looper.getMainLooper()).post { Notifier.copyToClipboard(context, "OTP", otp) }
+            }
+            Notifier.showIncoming(context, threadId, address, title, body, tab, result, prefs.silentPromotions)
+        }
+    }
+}
+
+/**
+ * Incoming MMS notification. v0.1 does not download MMS content yet; we alert the user
+ * so nothing is missed silently. (Planned: SmsManager.downloadMultimediaMessage + PDU parse.)
+ */
+class MmsWapPushReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        Notifier.showSimple(
+            context, 9001, "MMS received",
+            "Sift doesn't download MMS yet. Switch default app temporarily to view it.",
+        )
+    }
+}
+
+/** Sent / delivered callbacks for outgoing SMS. */
+class SmsStatusReceiver : BroadcastReceiver() {
+    companion object {
+        const val ACTION_SENT = "app.sift.sms.SENT"
+        const val ACTION_DELIVERED = "app.sift.sms.DELIVERED"
+        const val EXTRA_PART = "part"
+        const val EXTRA_PARTS = "parts"
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val uri = intent.data ?: return
+        val repo = context.sift.repo
+        val ok = resultCode == Activity.RESULT_OK
+        when (intent.action) {
+            ACTION_SENT -> {
+                val part = intent.getIntExtra(EXTRA_PART, 0)
+                val parts = intent.getIntExtra(EXTRA_PARTS, 1)
+                if (!ok) repo.markSendResult(uri, success = false)
+                else if (part == parts - 1 && repo.currentType(uri) != Telephony.Sms.MESSAGE_TYPE_FAILED) {
+                    repo.markSendResult(uri, success = true)
+                }
+            }
+            ACTION_DELIVERED -> if (ok) repo.markDelivered(uri)
+        }
+    }
+}
+
+/** Notification buttons: Copy OTP, Mark read, inline Reply. */
+class NotificationActionReceiver : BroadcastReceiver() {
+    companion object {
+        const val ACTION_COPY_OTP = "app.sift.sms.COPY_OTP"
+        const val ACTION_MARK_READ = "app.sift.sms.MARK_READ"
+        const val ACTION_REPLY = "app.sift.sms.REPLY"
+        const val EXTRA_OTP = "otp"
+        const val EXTRA_ADDRESS = "address"
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val threadId = intent.getLongExtra(MainActivity.EXTRA_THREAD_ID, -1)
+        val repo = context.sift.repo
+        when (intent.action) {
+            ACTION_COPY_OTP -> {
+                val otp = intent.getStringExtra(EXTRA_OTP) ?: return
+                Notifier.copyToClipboard(context, "OTP", otp)
+                Toast.makeText(context, "OTP $otp copied", Toast.LENGTH_SHORT).show()
+                Notifier.cancel(context, threadId)
+                runAsync { repo.markRead(threadId) }
+            }
+            ACTION_MARK_READ -> {
+                Notifier.cancel(context, threadId)
+                runAsync { repo.markRead(threadId) }
+            }
+            ACTION_REPLY -> {
+                val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()
+                val address = intent.getStringExtra(EXTRA_ADDRESS)
+                if (text.isNullOrBlank() || address == null) return
+                runAsync {
+                    repo.send(address, text)
+                    repo.markRead(threadId)
+                    Notifier.cancel(context, threadId)
+                }
+            }
+        }
+    }
+}
