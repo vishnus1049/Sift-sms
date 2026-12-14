@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PersistableBundle
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -78,6 +79,7 @@ object Notifier {
         tab: Tab,
         result: Result,
         silentPromotions: Boolean,
+        smsId: Long? = null,
     ) {
         if (!canNotify(context)) return
         val channel = when {
@@ -100,12 +102,33 @@ object Notifier {
             .addAction(0, "Mark read", action(context, NotificationActionReceiver.ACTION_MARK_READ, threadId))
 
         if (result.otp != null) {
+            val copy = action(context, NotificationActionReceiver.ACTION_COPY_OTP, threadId, { putExtra(NotificationActionReceiver.EXTRA_OTP, result.otp) })
             b.setContentTitle("OTP ${result.otp} · $title")
-            b.addAction(
-                0, "Copy ${result.otp}",
-                action(context, NotificationActionReceiver.ACTION_COPY_OTP, threadId, { putExtra(NotificationActionReceiver.EXTRA_OTP, result.otp) }),
-            )
+            b.addAction(0, "Copy ${result.otp}", copy)
             b.setTimeoutAfter(15 * 60_000L) // OTP notifications expire on their own
+
+            // Collapsed: big code with Copy / Delete buttons. Expanded: title + full message + actions.
+            val collapsed = RemoteViews(context.packageName, R.layout.notif_otp_collapsed).apply {
+                setTextViewText(R.id.otp_code, result.otp)
+                setTextViewText(R.id.otp_from, "OTP from $title")
+                setOnClickPendingIntent(R.id.otp_copy, copy)
+                if (smsId != null) {
+                    setOnClickPendingIntent(
+                        R.id.otp_delete,
+                        action(context, NotificationActionReceiver.ACTION_DELETE_SMS, threadId, { putExtra(NotificationActionReceiver.EXTRA_SMS_ID, smsId) }),
+                    )
+                } else {
+                    setViewVisibility(R.id.otp_delete, android.view.View.GONE)
+                }
+            }
+            val expanded = RemoteViews(context.packageName, R.layout.notif_otp_expanded).apply {
+                setTextViewText(R.id.exp_title, "OTP ${result.otp} · $title")
+                setTextViewText(R.id.exp_body, body)
+            }
+            b.setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(collapsed)
+                .setCustomBigContentView(expanded)
+                .setCustomHeadsUpContentView(collapsed)
         }
         if (tab == Tab.PERSONAL && result.otp == null) {
             val remoteInput = RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build()

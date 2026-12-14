@@ -6,4 +6,5 @@
     <color name="icon_bg_ocean">#1565C0</color>
     <color name="icon_bg_mint">#D9F2EA</color>
     <color name="icon_bg_graphite">#1C1C1E</color>
+    <color name="notif_accent">#3F51B5</color>
 </resources>

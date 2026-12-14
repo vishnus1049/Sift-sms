@@ -44,8 +44,9 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             val app = context.sift
             val (uri, threadId) = app.repo.insertIncoming(address, body, sentAt, subId) ?: return@runAsync
             if (app.repo.shouldBlock(address, body)) return@runAsync // stored silently in Spam
-            uri.lastPathSegment?.toLongOrNull()?.let { smsId ->
-                runCatching { Reminders.process(context, smsId, threadId, address, body, System.currentTimeMillis()) }
+            val smsId = uri.lastPathSegment?.toLongOrNull()
+            smsId?.let { id ->
+                runCatching { Reminders.process(context, id, threadId, address, body, System.currentTimeMillis()) }
             }
 
             val sender = MessageClassifier.parseSender(address)
@@ -60,7 +61,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             if (otp != null && prefs.otpAutoCopy) {
                 Handler(Looper.getMainLooper()).post { Notifier.copyToClipboard(context, "OTP", otp) }
             }
-            Notifier.showIncoming(context, threadId, address, title, body, tab, result, prefs.silentPromotions)
+            Notifier.showIncoming(context, threadId, address, title, body, tab, result, prefs.silentPromotions, smsId)
         }
     }
 }
@@ -106,6 +107,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_MARK_READ = "app.sift.sms.MARK_READ"
         const val ACTION_REPLY = "app.sift.sms.REPLY"
         const val ACTION_MARK_DONE = "app.sift.sms.MARK_DONE"
+        const val ACTION_DELETE_SMS = "app.sift.sms.DELETE_SMS"
         const val EXTRA_SMS_ID = "sms_id"
         const val EXTRA_NOTIFICATION_ID = "notification_id"
         const val EXTRA_OTP = "otp"
@@ -126,6 +128,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
             ACTION_MARK_READ -> {
                 Notifier.cancel(context, threadId)
                 runAsync { repo.markRead(threadId) }
+            }
+            ACTION_DELETE_SMS -> {
+                val smsId = intent.getLongExtra(EXTRA_SMS_ID, -1)
+                Notifier.cancel(context, threadId)
+                if (smsId > 0) runAsync { repo.deleteMessage(smsId) }
+                Toast.makeText(context, "Message deleted", Toast.LENGTH_SHORT).show()
             }
             ACTION_MARK_DONE -> {
                 val smsId = intent.getLongExtra(EXTRA_SMS_ID, -1)
