@@ -17,6 +17,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
@@ -43,7 +53,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.sift.sms.sift
-import app.sift.sms.ui.common.Avatar
 import app.sift.sms.ui.conversation.ConversationScreen
 import app.sift.sms.ui.inbox.InboxScreen
 import app.sift.sms.ui.inbox.UpcomingScreen
@@ -220,24 +229,37 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
 @Composable
 private fun Onboarding(status: String?, onSetDefault: () -> Unit, onOpenSettings: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(32.dp),
+        Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 48.dp),
         verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Avatar("Sift", size = 72)
+        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(80.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.Chat, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        Spacer(Modifier.size(28.dp))
+        Text("Your SMS,\nsorted.", style = MaterialTheme.typography.displaySmall)
         Spacer(Modifier.size(24.dp))
-        Text("Your SMS, sorted", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.size(12.dp))
+        listOf(
+            Icons.Default.Inbox to "Personal, Transactions, OTPs and Promotions tabs",
+            Icons.Default.Event to "Bill due dates and train/flight reminders",
+            Icons.Default.Lock to "Works offline. No internet permission, no ads",
+        ).forEach { (icon, text) ->
+            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.size(16.dp))
+                Text(text, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        Spacer(Modifier.size(20.dp))
         Text(
-            "Sift sorts messages into Personal, Transactions, OTPs and Promotions, all on your phone. " +
-                "No internet access, no accounts, no ads.\n\nAndroid only lets the default SMS app receive and manage messages, " +
-                "so Sift needs to be set as default. Your existing messages stay where they are and are not moved or changed.",
-            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            "Android only lets the default SMS app receive and manage messages. Your existing messages stay where they are.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.size(32.dp))
-        Button(onClick = onSetDefault, Modifier.fillMaxWidth()) { Text("Set as default SMS app") }
-        Spacer(Modifier.size(12.dp))
-        OutlinedButton(onClick = onOpenSettings, Modifier.fillMaxWidth()) { Text("Choose in Settings → Default apps") }
+        Button(onClick = onSetDefault, Modifier.fillMaxWidth().height(56.dp)) { Text("Set as default SMS app") }
+        Spacer(Modifier.size(10.dp))
+        OutlinedButton(onClick = onOpenSettings, Modifier.fillMaxWidth().height(56.dp)) { Text("Choose in Settings → Default apps") }
         if (status != null) {
             Spacer(Modifier.size(16.dp))
             Text(status, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)

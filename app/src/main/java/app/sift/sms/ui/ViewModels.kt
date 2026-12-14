@@ -90,6 +90,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         sp.edit().putLong("lastBackfill", System.currentTimeMillis()).apply()
     }
 
+    // ---- backup & restore
+
+    data class BackupState(val running: Boolean = false, val label: String = "", val done: Int = 0, val total: Int = 0, val result: String? = null)
+    private val _backup = MutableStateFlow(BackupState())
+    val backup: StateFlow<BackupState> = _backup.asStateFlow()
+
+    fun exportBackup(target: Uri) = runBackup("Backing up") { b ->
+        val r = b.export(target) { p -> _backup.value = _backup.value.copy(done = p.done, total = p.total) }
+        "Backed up ${r.sms} SMS and ${r.mms} MMS"
+    }
+
+    fun importBackup(source: Uri) = runBackup("Restoring") { b ->
+        val r = b.import(source) { p -> _backup.value = _backup.value.copy(done = p.done, total = p.total) }
+        refresh()
+        "Restored ${r.sms} SMS and ${r.mms} MMS" + if (r.skipped > 0) " · ${r.skipped} already here, skipped" else ""
+    }
+
+    private fun runBackup(label: String, block: suspend (app.sift.sms.data.Backup) -> String) {
+        if (_backup.value.running) return
+        viewModelScope.launch {
+            _backup.value = BackupState(running = true, label = label)
+            val msg = runCatching { block(app.sift.sms.data.Backup(getApplication())) }
+                .getOrElse { "Failed: ${it.message ?: it.javaClass.simpleName}" }
+            _backup.value = BackupState(result = msg)
+        }
+    }
+
     fun setReminderDone(smsId: Long, done: Boolean) = viewModelScope.launch {
         dao.setDone(smsId, done)
         if (done) Reminders.cancel(getApplication(), smsId)
