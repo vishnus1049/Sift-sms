@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,6 +115,7 @@ class MainActivity : FragmentActivity() {
                 )
             }
             SiftTheme(prefs) {
+                CrashDialog()
                 Surface(Modifier.fillMaxSize()) {
                     if (isDefault) SiftNavHost(pendingRoute) else Onboarding(roleStatus, ::requestDefault, ::openDefaultAppsSettings)
                 }
@@ -287,4 +289,32 @@ private fun Onboarding(status: String?, onSetDefault: () -> Unit, onOpenSettings
             Text(status, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+/** Shows the last crash report once, with a button to copy it. */
+@Composable
+private fun CrashDialog() {
+    val ctx = LocalContext.current
+    var report by remember { mutableStateOf(app.sift.sms.CrashLog.read(ctx)) }
+    val text = report ?: return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { app.sift.sms.CrashLog.clear(ctx); report = null },
+        title = { Text("Sift crashed last time") },
+        text = {
+            Column {
+                Text("Copy this report and send it to the developer so it can be fixed.")
+                Spacer(Modifier.size(8.dp))
+                Text(text.lines().take(8).joinToString("\n"), style = MaterialTheme.typography.bodySmall, maxLines = 8)
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                app.sift.sms.notify.Notifier.copyToClipboard(ctx, "Sift crash report", text)
+                app.sift.sms.CrashLog.clear(ctx); report = null
+            }) { Text("Copy report") }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { app.sift.sms.CrashLog.clear(ctx); report = null }) { Text("Dismiss") }
+        },
+    )
 }

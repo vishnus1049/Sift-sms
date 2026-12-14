@@ -15,6 +15,7 @@ class SiftApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         db = LocalDb.create(this)
         settings = Settings(this)
         repo = SmsRepository(this, db)

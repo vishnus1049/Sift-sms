@@ -295,12 +295,16 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             item { SectionHeader("Backup & restore") }
             item {
                 FlatRow(Icons.Outlined.CloudUpload, "Back up messages", "Save all SMS & MMS to a file (Drive, phone, USB)", onClick = {
-                    exportLauncher.launch("sift-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date()) + ".xml")
+                    runCatching { exportLauncher.launch("sift-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date()) + ".xml") }
+                        .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
                 })
             }
             item {
                 FlatRow(Icons.Outlined.CloudDownload, "Restore from file", "Sift or “SMS Backup & Restore” files; duplicates are skipped",
-                    onClick = { importLauncher.launch(arrayOf("text/xml", "application/xml", "*/*")) })
+                    onClick = {
+                        runCatching { importLauncher.launch(arrayOf("text/xml", "application/xml", "*/*")) }
+                            .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
+                    })
             }
             if (backup.running || backup.result != null) item {
                 Column(Modifier.padding(start = 72.dp, end = 22.dp, top = 10.dp, bottom = 6.dp)) {
