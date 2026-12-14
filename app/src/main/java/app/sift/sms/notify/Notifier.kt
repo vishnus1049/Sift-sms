@@ -20,6 +20,7 @@ import app.sift.sms.R
 import app.sift.sms.classify.MessageClassifier.Category
 import app.sift.sms.classify.MessageClassifier.Result
 import app.sift.sms.classify.MessageClassifier.Tab
+import app.sift.sms.data.Reminder
 import app.sift.sms.receiver.NotificationActionReceiver
 import app.sift.sms.ui.MainActivity
 
@@ -29,6 +30,7 @@ object Notifier {
     const val CH_TXN = "transactions"
     const val CH_PROMO = "promotions"
     const val CH_SYSTEM = "system"
+    const val CH_REMINDER = "reminders"
     const val KEY_REPLY = "reply_text"
 
     fun createChannels(context: Context) {
@@ -39,6 +41,7 @@ object Notifier {
             NotificationChannel(CH_TXN, "Transactions & bills", NotificationManager.IMPORTANCE_DEFAULT),
             NotificationChannel(CH_PROMO, "Promotions", NotificationManager.IMPORTANCE_MIN),
             NotificationChannel(CH_SYSTEM, "App status", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CH_REMINDER, "Bill & trip reminders", NotificationManager.IMPORTANCE_HIGH),
         ).forEach(nm::createNotificationChannel)
     }
 
@@ -114,6 +117,29 @@ object Notifier {
         }
         @Suppress("MissingPermission")
         NotificationManagerCompat.from(context).notify(threadId.toInt(), b.build())
+    }
+
+    fun showReminder(context: Context, r: Reminder, title: String, text: String) {
+        if (!canNotify(context)) return
+        val id = (r.smsId % Int.MAX_VALUE).toInt() + 50_000
+        val done = PendingIntent.getBroadcast(
+            context, id,
+            Intent(context, NotificationActionReceiver::class.java)
+                .setAction(NotificationActionReceiver.ACTION_MARK_DONE)
+                .putExtra(NotificationActionReceiver.EXTRA_SMS_ID, r.smsId)
+                .putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val b = NotificationCompat.Builder(context, CH_REMINDER)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openThreadIntent(context, r.threadId))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .addAction(0, if (r.isBill) "Mark paid" else "Done", done)
+        @Suppress("MissingPermission")
+        NotificationManagerCompat.from(context).notify(id, b.build())
     }
 
     fun cancel(context: Context, threadId: Long) = NotificationManagerCompat.from(context).cancel(threadId.toInt())

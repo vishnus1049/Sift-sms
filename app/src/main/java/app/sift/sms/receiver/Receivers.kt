@@ -13,6 +13,7 @@ import app.sift.sms.classify.MessageClassifier
 import app.sift.sms.notify.Notifier
 import app.sift.sms.sift
 import app.sift.sms.ui.MainActivity
+import app.sift.sms.work.Reminders
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,8 +42,11 @@ class SmsDeliverReceiver : BroadcastReceiver() {
 
         runAsync {
             val app = context.sift
-            val (_, threadId) = app.repo.insertIncoming(address, body, sentAt, subId) ?: return@runAsync
+            val (uri, threadId) = app.repo.insertIncoming(address, body, sentAt, subId) ?: return@runAsync
             if (app.repo.shouldBlock(address, body)) return@runAsync // stored silently in Spam
+            uri.lastPathSegment?.toLongOrNull()?.let { smsId ->
+                runCatching { Reminders.process(context, smsId, threadId, address, body, System.currentTimeMillis()) }
+            }
 
             val sender = MessageClassifier.parseSender(address)
             val result = MessageClassifier.classify(sender, body)
@@ -107,6 +111,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_COPY_OTP = "app.sift.sms.COPY_OTP"
         const val ACTION_MARK_READ = "app.sift.sms.MARK_READ"
         const val ACTION_REPLY = "app.sift.sms.REPLY"
+        const val ACTION_MARK_DONE = "app.sift.sms.MARK_DONE"
+        const val EXTRA_SMS_ID = "sms_id"
+        const val EXTRA_NOTIFICATION_ID = "notification_id"
         const val EXTRA_OTP = "otp"
         const val EXTRA_ADDRESS = "address"
     }
@@ -125,6 +132,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
             ACTION_MARK_READ -> {
                 Notifier.cancel(context, threadId)
                 runAsync { repo.markRead(threadId) }
+            }
+            ACTION_MARK_DONE -> {
+                val smsId = intent.getLongExtra(EXTRA_SMS_ID, -1)
+                androidx.core.app.NotificationManagerCompat.from(context).cancel(intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0))
+                app.sift.sms.work.Reminders.cancel(context, smsId)
+                runAsync { context.sift.db.meta().setDone(smsId, true) }
             }
             ACTION_REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()

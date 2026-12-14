@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -41,6 +43,30 @@ data class ThreadOverride(
     val archived: Boolean = false,
     val pinned: Boolean = false,
 )
+
+/** Upcoming bill due date or trip, extracted from an SMS. */
+@Entity(tableName = "reminder")
+data class Reminder(
+    @PrimaryKey val smsId: Long,
+    val threadId: Long,
+    val address: String,
+    /** "BILL" or "TRAIN" / "FLIGHT" / "BUS". */
+    val kind: String,
+    val title: String,
+    val amount: String?,
+    val minDue: String?,
+    /** LocalDate.toEpochDay() of the due date / journey date. */
+    val dueEpochDay: Long?,
+    val pnr: String?,
+    val number: String?,
+    val time: String?,
+    val route: String?,
+    val seat: String?,
+    val receivedAt: Long,
+    val done: Boolean,
+) {
+    val isBill: Boolean get() = kind == "BILL"
+}
 
 @Dao
 interface MetaDao {
@@ -91,19 +117,56 @@ interface MetaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun setOverride(o: ThreadOverride)
+
+    // ---- reminders
+
+    @Query("SELECT * FROM reminder WHERE done = 0 AND dueEpochDay >= :fromDay ORDER BY dueEpochDay ASC, time ASC")
+    fun upcoming(fromDay: Long): Flow<List<Reminder>>
+
+    @Query("SELECT * FROM reminder WHERE (done = 1 OR dueEpochDay < :fromDay) AND dueEpochDay >= :sinceDay ORDER BY dueEpochDay DESC LIMIT 50")
+    fun recentPast(fromDay: Long, sinceDay: Long): Flow<List<Reminder>>
+
+    @Query("SELECT * FROM reminder WHERE smsId = :smsId")
+    suspend fun reminder(smsId: Long): Reminder?
+
+    @Query("SELECT COUNT(*) FROM reminder WHERE kind = :kind AND address = :address AND dueEpochDay = :day")
+    suspend fun countSame(kind: String, address: String, day: Long): Int
+
+    @Query("SELECT COUNT(*) FROM reminder WHERE pnr = :pnr AND dueEpochDay = :day")
+    suspend fun countPnr(pnr: String, day: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertReminder(r: Reminder): Long
+
+    @Query("UPDATE reminder SET done = :done WHERE smsId = :smsId")
+    suspend fun setDone(smsId: Long, done: Boolean)
+
+    @Query("DELETE FROM reminder WHERE smsId = :smsId")
+    suspend fun deleteReminder(smsId: Long)
 }
 
 @Database(
-    entities = [BlockedSender::class, BlockedKeyword::class, StarredMessage::class, ThreadOverride::class],
-    version = 1,
+    entities = [BlockedSender::class, BlockedKeyword::class, StarredMessage::class, ThreadOverride::class, Reminder::class],
+    version = 2,
     exportSchema = false,
 )
 abstract class LocalDb : RoomDatabase() {
     abstract fun meta(): MetaDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `reminder` (`smsId` INTEGER NOT NULL, `threadId` INTEGER NOT NULL, " +
+                        "`address` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `amount` TEXT, `minDue` TEXT, " +
+                        "`dueEpochDay` INTEGER, `pnr` TEXT, `number` TEXT, `time` TEXT, `route` TEXT, `seat` TEXT, " +
+                        "`receivedAt` INTEGER NOT NULL, `done` INTEGER NOT NULL, PRIMARY KEY(`smsId`))",
+                )
+            }
+        }
+
         fun create(context: Context): LocalDb =
-            Room.databaseBuilder(context, LocalDb::class.java, "sift-meta.db").build()
+            Room.databaseBuilder(context, LocalDb::class.java, "sift-meta.db").addMigrations(MIGRATION_1_2).build()
     }
 }
 

@@ -23,6 +23,7 @@ import app.sift.sms.data.normalizeAddress
 import app.sift.sms.notify.Notifier
 import app.sift.sms.sift
 import app.sift.sms.work.OtpCleanupWorker
+import app.sift.sms.work.Reminders
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,13 +65,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val blockedSenders = dao.blockedSenders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val blockedKeywords = dao.blockedKeywords().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val starred = dao.starred().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val today get() = java.time.LocalDate.now().toEpochDay()
+    val upcoming = dao.upcoming(today).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val pastReminders = dao.recentPast(today, today - 45).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private var job: Job? = null
     private val watcher = ProviderWatcher(app) { refresh() }
 
+    private var backfillJob: Job? = null
+
     init { refresh() }
 
+    /** Scans recent SMS for bills/trips at most twice a day. */
+    fun backfillReminders(force: Boolean = false) {
+        if (backfillJob?.isActive == true) return
+        backfillJob = viewModelScope.launch { runBackfill(force) }
+    }
+
+    private suspend fun runBackfill(force: Boolean) {
+        val sp = getApplication<Application>().getSharedPreferences("sift_state", Application.MODE_PRIVATE)
+        val last = sp.getLong("lastBackfill", 0)
+        if (!force && System.currentTimeMillis() - last < 12 * 3_600_000L) return
+        if (!Reminders.backfill(getApplication())) return
+        sp.edit().putLong("lastBackfill", System.currentTimeMillis()).apply()
+    }
+
+    fun setReminderDone(smsId: Long, done: Boolean) = viewModelScope.launch {
+        dao.setDone(smsId, done)
+        if (done) Reminders.cancel(getApplication(), smsId)
+        else dao.reminder(smsId)?.let { Reminders.schedule(getApplication(), it) }
+    }
+
+    fun deleteReminder(smsId: Long) = viewModelScope.launch {
+        Reminders.cancel(getApplication(), smsId); dao.deleteReminder(smsId)
+    }
+
     fun refresh() {
+        backfillReminders()
         job?.cancel()
         job = viewModelScope.launch {
             delay(120) // coalesce bursts of provider notifications
