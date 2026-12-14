@@ -1,3 +1,9 @@
 <resources>
-    <color name="ic_launcher_background">#0F6E5C</color>
+    <color name="ic_launcher_background">#1E2348</color>
+    <color name="icon_bg_teal">#0F6E5C</color>
+    <color name="icon_bg_midnight">#1E2348</color>
+    <color name="icon_bg_sunset">#F25C2E</color>
+    <color name="icon_bg_ocean">#1565C0</color>
+    <color name="icon_bg_mint">#D9F2EA</color>
+    <color name="icon_bg_graphite">#1C1C1E</color>
 </resources>

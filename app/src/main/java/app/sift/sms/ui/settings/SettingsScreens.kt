@@ -3,6 +3,23 @@
 package app.sift.sms.ui.settings
 
 import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import app.sift.sms.ui.common.AppIcon
 import android.provider.Settings as SysSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -119,6 +136,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
 
     LargeScaffold("Settings", onBack) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            item { SectionLabel("App icon") }
+            item { IconPicker() }
             item { SectionLabel("OTPs") }
             item {
                 SettingRow(0, 2, Icons.Default.DeleteSweep, "Auto-delete old OTPs", "Starred OTPs are kept", p.otpAutoDelete,
@@ -212,6 +231,42 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             item { SectionLabel("Privacy") }
             item {
                 SettingRow(0, 1, Icons.Default.Lock, "Fully offline", "Sift has no internet permission. Messages never leave your phone.", onClick = {})
+            }
+        }
+    }
+}
+
+@Composable
+private fun IconPicker() {
+    val ctx = LocalContext.current
+    var selected by remember { mutableStateOf(AppIcon.current(ctx)) }
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        AppIcon.entries.forEach { icon ->
+            val isSel = icon == selected
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier
+                        .size(68.dp)
+                        .border(if (isSel) 3.dp else 0.dp, if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(22.dp))
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(icon.bg)
+                        .clickable {
+                            if (icon != selected) {
+                                AppIcon.set(ctx, icon)
+                                selected = icon
+                                Toast.makeText(ctx, "Icon changed. It may take a few seconds to update on your home screen.", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(painterResource(icon.fg), icon.label, Modifier.fillMaxSize().scale(1.5f))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(icon.label, fontSize = 12.sp, color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

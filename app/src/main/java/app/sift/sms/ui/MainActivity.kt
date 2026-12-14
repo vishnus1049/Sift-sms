@@ -55,6 +55,10 @@ import androidx.navigation.navArgument
 import app.sift.sms.sift
 import app.sift.sms.ui.conversation.ConversationScreen
 import app.sift.sms.ui.inbox.InboxScreen
+import app.sift.sms.ui.common.AppIcon
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.res.painterResource
 import app.sift.sms.ui.inbox.UpcomingScreen
 import app.sift.sms.ui.search.NewMessageScreen
 import app.sift.sms.ui.search.SearchScreen
@@ -232,10 +236,9 @@ private fun Onboarding(status: String?, onSetDefault: () -> Unit, onOpenSettings
         Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 48.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(80.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Filled.Chat, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
+        val appIcon = AppIcon.current(LocalContext.current)
+        Surface(shape = RoundedCornerShape(28.dp), color = appIcon.bg, modifier = Modifier.size(88.dp)) {
+            Image(painterResource(appIcon.fg), null, Modifier.fillMaxSize().scale(1.5f))
         }
         Spacer(Modifier.size(28.dp))
         Text("Your SMS,\nsorted.", style = MaterialTheme.typography.displaySmall)
