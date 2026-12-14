@@ -121,9 +121,17 @@ class NotificationActionReceiver : BroadcastReceiver() {
             ACTION_COPY_OTP -> {
                 val otp = intent.getStringExtra(EXTRA_OTP) ?: return
                 Notifier.copyToClipboard(context, "OTP", otp)
-                Toast.makeText(context, "OTP $otp copied", Toast.LENGTH_SHORT).show()
-                Notifier.cancel(context, threadId)
-                runAsync { repo.markRead(threadId) }
+                // First tap copies and keeps the notification; a second tap on Copy also dismisses it.
+                val state = context.getSharedPreferences("otp_copy", Context.MODE_PRIVATE)
+                val key = "$threadId:$otp"
+                if (state.getBoolean(key, false)) {
+                    state.edit().remove(key).apply()
+                    Notifier.cancel(context, threadId)
+                    runAsync { repo.markRead(threadId) }
+                } else {
+                    state.edit().clear().putBoolean(key, true).apply()
+                    Toast.makeText(context, "OTP $otp copied. Tap Copy again to dismiss.", Toast.LENGTH_SHORT).show()
+                }
             }
             ACTION_MARK_READ -> {
                 Notifier.cancel(context, threadId)
