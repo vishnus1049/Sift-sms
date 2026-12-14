@@ -274,6 +274,34 @@ object Extractors {
         return tail to (money(m.groupValues[1]) ?: return null)
     }
 
+    // ------------------------------------------------------------------ credit card statements
+
+    data class CardStatement(val tail: String?, val totalDue: Double?, val minDue: Double?, val due: LocalDate?)
+
+    private val CARD_WORD = Regex("""\bcredit\s*card\b|\bcard\b""", RegexOption.IGNORE_CASE)
+    private val STATEMENT_WORD = Regex("""\b(statement|total\s*(?:amt|amount)?\s*due|min(?:imum)?\.?\s*(?:amt|amount)?\s*due|payment\s*due|bill(?:ed)?\s*amount)\b""", RegexOption.IGNORE_CASE)
+    private val CARD_PAYMENT = Regex(
+        """(payment|paid).{0,60}(received|credited|successful|thank you)|thank\s*you\s*for\s*(?:the\s*|your\s*)?payment|received\s*(?:a\s*)?payment""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Credit card statement SMS: total due, minimum due, due date and card tail. */
+    fun cardStatement(text: String, today: LocalDate = LocalDate.now()): CardStatement? {
+        if (!CARD_WORD.containsMatchIn(text) || !STATEMENT_WORD.containsMatchIn(text)) return null
+        if (CARD_PAYMENT.containsMatchIn(text)) return null
+        val b = bill(text, today) ?: return null
+        val tail = TAIL.find(text)?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
+        return CardStatement(tail, b.amount?.let(::money), b.minDue?.let(::money), b.due)
+    }
+
+    /** "Payment of Rs 24,310 received towards your credit card XX4417" → (tail, amount). */
+    fun cardPayment(text: String): Pair<String?, Double?>? {
+        if (!CARD_WORD.containsMatchIn(text) || !CARD_PAYMENT.containsMatchIn(text)) return null
+        val tail = TAIL.find(text)?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
+        val amount = MONEY_RX.find(text)?.groupValues?.get(1)?.let(::money)
+        return tail to amount
+    }
+
     fun pretty(d: LocalDate): String =
         "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${d.year}"
 }

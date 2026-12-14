@@ -20,6 +20,9 @@ data class Prefs(
     /** Subscription id used to send; -1 = phone's default SMS SIM. */
     val defaultSubId: Int = -1,
     val swipeTabs: Boolean = true,
+    /** "ACTIONS" = swipe a chat right to mark read / left to archive; "TABS" = swipe to change tab. */
+    val swipeMode: String = "ACTIONS",
+    val hideOtpOnLock: Boolean = true,
     val financeLock: Boolean = false,
     val quickReplies: Boolean = true,
     val quickReplyList: List<String> = DEFAULT_QUICK_REPLIES,
@@ -41,6 +44,8 @@ class Settings(context: Context) {
         darkMode = sp.getString("darkMode", "SYSTEM") ?: "SYSTEM",
         defaultSubId = sp.getInt("defaultSubId", -1),
         swipeTabs = sp.getBoolean("swipeTabs", true),
+        swipeMode = sp.getString("swipeMode", "ACTIONS") ?: "ACTIONS",
+        hideOtpOnLock = sp.getBoolean("hideOtpOnLock", true),
         financeLock = sp.getBoolean("financeLock", false),
         quickReplies = sp.getBoolean("quickReplies", true),
         quickReplyList = sp.getString("quickReplyList", null)?.split("\n")?.filter { it.isNotBlank() } ?: DEFAULT_QUICK_REPLIES,
@@ -58,6 +63,8 @@ class Settings(context: Context) {
             .putString("darkMode", p.darkMode)
             .putInt("defaultSubId", p.defaultSubId)
             .putBoolean("swipeTabs", p.swipeTabs)
+            .putString("swipeMode", p.swipeMode)
+            .putBoolean("hideOtpOnLock", p.hideOtpOnLock)
             .putBoolean("financeLock", p.financeLock)
             .putBoolean("quickReplies", p.quickReplies)
             .putString("quickReplyList", p.quickReplyList.joinToString("\n"))

@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.foundation.horizontalScroll
@@ -161,8 +163,28 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
             }
         },
     ) { padding ->
+        val scam = messages.lastOrNull { it.scam != null }?.scam
+        Column(Modifier.padding(padding).fillMaxSize()) {
+        if (scam != null) {
+            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Possible scam", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(
+                            "${scam.reason}. Don't click links, call back or share OTPs.",
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                    TextButton(onClick = {
+                        vm.block(); Toast.makeText(ctx, "Blocked", Toast.LENGTH_SHORT).show(); onBack()
+                    }) { Text("Block", color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
         LazyColumn(
-            Modifier.padding(padding).fillMaxSize(),
+            Modifier.weight(1f).fillMaxWidth(),
             reverseLayout = true,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         ) {
@@ -178,6 +200,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                     Bubble(m, joinOlder, joinNewer, isStarred = m.id in starred, vm = vm, onRetry = { vm.retry(m, subId) })
                 }
             }
+        }
         }
     }
 }

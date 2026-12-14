@@ -24,6 +24,7 @@ import app.sift.sms.classify.MessageClassifier.Tab
 import app.sift.sms.data.Reminder
 import app.sift.sms.receiver.NotificationActionReceiver
 import app.sift.sms.ui.MainActivity
+import app.sift.sms.sift
 
 object Notifier {
     const val CH_PERSONAL = "personal"
@@ -80,6 +81,8 @@ object Notifier {
         result: Result,
         silentPromotions: Boolean,
         smsId: Long? = null,
+        scam: app.sift.sms.classify.ScamDetector.Risk? = null,
+        hideOtpOnLock: Boolean = true,
     ) {
         if (!canNotify(context)) return
         val channel = when {
@@ -103,8 +106,14 @@ object Notifier {
 
         if (result.otp != null) {
             @Suppress("MissingPermission")
-            NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(context, threadId, address, title, body, result.otp, smsId, copied = false))
+            NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(context, threadId, address, title, body, result.otp, smsId, copied = false, hideOnLock = hideOtpOnLock))
             return
+        }
+        if (scam != null) {
+            b.setContentTitle("⚠ Possible scam · $title")
+            b.setContentText("${scam.reason}. Don't click links or share OTPs.")
+            b.setStyle(NotificationCompat.BigTextStyle().bigText("${scam.reason}. Don't click links or share OTPs.\n\n$body"))
+            b.addAction(0, "Block", action(context, NotificationActionReceiver.ACTION_BLOCK, threadId, { putExtra(NotificationActionReceiver.EXTRA_ADDRESS, address) }))
         }
         if (tab == Tab.PERSONAL && result.otp == null) {
             val remoteInput = RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build()
@@ -124,7 +133,7 @@ object Notifier {
      */
     private fun buildOtp(
         context: Context, threadId: Long, address: String, title: String, body: String,
-        otp: String, smsId: Long?, copied: Boolean,
+        otp: String, smsId: Long?, copied: Boolean, hideOnLock: Boolean = true,
     ): android.app.Notification {
         val copy = action(context, NotificationActionReceiver.ACTION_COPY_OTP, threadId, {
             putExtra(NotificationActionReceiver.EXTRA_OTP, otp)
@@ -171,6 +180,17 @@ object Notifier {
             .setCustomContentView(collapsed)
             .setCustomBigContentView(expanded)
             .setCustomHeadsUpContentView(collapsed)
+        if (hideOnLock) {
+            // Lock screen shows only "OTP from X"; the code appears after unlocking.
+            b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            b.setPublicVersion(
+                NotificationCompat.Builder(context, CH_OTP)
+                    .setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle("OTP from $title")
+                    .setContentText("Unlock to see the code")
+                    .build(),
+            )
+        }
         if (copied) {
             b.addAction(0, "Mark read", dismiss).addAction(0, "Dismiss", dismiss)
         } else {
@@ -183,7 +203,10 @@ object Notifier {
     fun showOtpCopied(context: Context, threadId: Long, address: String, title: String, body: String, otp: String, smsId: Long?) {
         if (!canNotify(context)) return
         @Suppress("MissingPermission")
-        NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(context, threadId, address, title, body, otp, smsId, copied = true))
+        NotificationManagerCompat.from(context).notify(
+            threadId.toInt(),
+            buildOtp(context, threadId, address, title, body, otp, smsId, copied = true, hideOnLock = context.sift.settings.current.hideOtpOnLock),
+        )
     }
 
     fun showReminder(context: Context, r: Reminder, title: String, text: String) {

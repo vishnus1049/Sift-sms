@@ -57,11 +57,14 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             val title = sender.header ?: app.repo.contactName(address) ?: address
             val prefs = app.settings.current
 
+            val scam = app.sift.sms.classify.ScamDetector.check(sender, body, isContact = app.repo.contactName(address) != null)
+            // A new message brings an archived chat back to the inbox.
+            app.db.meta().override(threadId)?.takeIf { it.archived }?.let { app.db.meta().setOverride(it.copy(archived = false)) }
             val otp = result.otp
-            if (otp != null && prefs.otpAutoCopy) {
+            if (otp != null && prefs.otpAutoCopy && scam == null) {
                 Handler(Looper.getMainLooper()).post { Notifier.copyToClipboard(context, "OTP", otp) }
             }
-            Notifier.showIncoming(context, threadId, address, title, body, tab, result, prefs.silentPromotions, smsId)
+            Notifier.showIncoming(context, threadId, address, title, body, tab, result, prefs.silentPromotions, smsId, scam, prefs.hideOtpOnLock)
         }
     }
 }
@@ -108,6 +111,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_REPLY = "app.sift.sms.REPLY"
         const val ACTION_MARK_DONE = "app.sift.sms.MARK_DONE"
         const val ACTION_DELETE_SMS = "app.sift.sms.DELETE_SMS"
+        const val ACTION_BLOCK = "app.sift.sms.BLOCK"
         const val EXTRA_SMS_ID = "sms_id"
         const val EXTRA_NOTIFICATION_ID = "notification_id"
         const val EXTRA_OTP = "otp"
@@ -136,6 +140,15 @@ class NotificationActionReceiver : BroadcastReceiver() {
             ACTION_MARK_READ -> {
                 Notifier.cancel(context, threadId)
                 runAsync { repo.markRead(threadId) }
+            }
+            ACTION_BLOCK -> {
+                val address = intent.getStringExtra(EXTRA_ADDRESS) ?: return
+                Notifier.cancel(context, threadId)
+                runAsync {
+                    context.sift.db.meta().block(app.sift.sms.data.BlockedSender(app.sift.sms.data.normalizeAddress(address)))
+                    repo.markRead(threadId)
+                }
+                Toast.makeText(context, "Sender blocked", Toast.LENGTH_SHORT).show()
             }
             ACTION_DELETE_SMS -> {
                 val smsId = intent.getLongExtra(EXTRA_SMS_ID, -1)

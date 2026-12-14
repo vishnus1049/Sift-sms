@@ -103,6 +103,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         financeJob = viewModelScope.launch { _finance.value = runCatching { repo.finance() }.getOrNull() }
     }
 
+    fun setStatementPaid(smsId: Long, paid: Boolean) = viewModelScope.launch {
+        val sp = getApplication<Application>().getSharedPreferences("sift_state", Application.MODE_PRIVATE)
+        val set = sp.getStringSet("paidStatements", emptySet()).orEmpty().toMutableSet()
+        if (paid) set += smsId.toString() else set -= smsId.toString()
+        sp.edit().putStringSet("paidStatements", set).apply()
+        dao.reminder(smsId)?.let { setReminderDone(smsId, paid) }
+        financeJob?.cancel(); financeJob = null
+        loadFinance()
+    }
+
     fun clearThreadRule(threadId: Long) = viewModelScope.launch {
         val cur = dao.override(threadId) ?: return@launch
         dao.setOverride(cur.copy(tab = null)); refresh()
@@ -184,6 +194,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun moveTo(threadId: Long, tab: MessageClassifier.Tab) = viewModelScope.launch {
         val cur = dao.override(threadId) ?: ThreadOverride(threadId)
         dao.setOverride(cur.copy(tab = tab.name)); refresh()
+    }
+
+    fun setArchived(threadIds: Collection<Long>, archived: Boolean) = viewModelScope.launch {
+        threadIds.forEach { id ->
+            val cur = dao.override(id) ?: ThreadOverride(id)
+            dao.setOverride(cur.copy(archived = archived))
+            if (archived) { repo.markRead(id); Notifier.cancel(getApplication(), id) }
+        }
+        refresh()
+    }
+
+    fun deleteMany(threadIds: Collection<Long>) = viewModelScope.launch { threadIds.forEach { repo.deleteThread(it) }; refresh() }
+
+    fun blockMany(convs: Collection<Conversation>) = viewModelScope.launch {
+        convs.forEach { dao.block(BlockedSender(normalizeAddress(it.address))); repo.markRead(it.threadId) }
+        refresh()
+    }
+
+    fun pinMany(threadIds: Collection<Long>, pinned: Boolean) = viewModelScope.launch {
+        threadIds.forEach { id -> val cur = dao.override(id) ?: ThreadOverride(id); dao.setOverride(cur.copy(pinned = pinned)) }
+        refresh()
+    }
+
+    fun moveMany(threadIds: Collection<Long>, tab: MessageClassifier.Tab) = viewModelScope.launch {
+        threadIds.forEach { id -> val cur = dao.override(id) ?: ThreadOverride(id); dao.setOverride(cur.copy(tab = tab.name)) }
+        refresh()
     }
 
     fun togglePin(threadId: Long) = viewModelScope.launch {

@@ -221,6 +221,7 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
                 vm = mainVm, openThread = open, newMessage = { nav.navigate("new?body=") },
                 openSearch = { nav.navigate("search") }, openSettings = { nav.navigate("settings") },
                 openSpam = { nav.navigate("spam") },
+                openArchived = { nav.navigate("archived") },
             )
         }
         composable(
@@ -245,6 +246,7 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
         }
         composable("search") { SearchScreen(onBack = { nav.popBackStack() }, openThread = open) }
         composable("settings") { SettingsScreen(mainVm, onBack = { nav.popBackStack() }, openRules = { nav.navigate("rules") }) }
+        composable("archived") { app.sift.sms.ui.inbox.ArchivedScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
         composable("rules") { MessageRulesScreen(mainVm, onBack = { nav.popBackStack() }) }
         composable("spam") { SpamScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
         composable("upcoming") { UpcomingScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }

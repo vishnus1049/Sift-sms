@@ -3,6 +3,19 @@
 package app.sift.sms.ui.inbox
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,6 +140,7 @@ fun InboxScreen(
     openSearch: () -> Unit,
     openSettings: () -> Unit,
     openSpam: () -> Unit,
+    openArchived: () -> Unit,
 ) {
     var section by rememberSaveable { mutableIntStateOf(0) }
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
@@ -163,7 +177,7 @@ fun InboxScreen(
     ) { padding ->
         Box(Modifier.padding(bottom = padding.calculateBottomPadding()).fillMaxSize()) {
             when (Section.entries[section]) {
-                Section.MESSAGES -> MessagesPage(vm, openThread, openSearch, openSettings, openSpam)
+                Section.MESSAGES -> MessagesPage(vm, openThread, openSearch, openSettings, openSpam, openArchived)
                 Section.REMINDERS -> Column {
                     Header("Reminders") { HeaderMenu(openSettings, openSpam, null) }
                     UpcomingList(vm, openThread)
@@ -212,6 +226,7 @@ private fun MessagesPage(
     openSearch: () -> Unit,
     openSettings: () -> Unit,
     openSpam: () -> Unit,
+    openArchived: () -> Unit,
 ) {
     val conversations by vm.conversations.collectAsStateWithLifecycle()
     val otps by vm.otps.collectAsStateWithLifecycle()
@@ -221,6 +236,8 @@ private fun MessagesPage(
     val pager = rememberPagerState { MsgTab.entries.size }
     val scope = rememberCoroutineScope()
     val tabsState = rememberLazyListState()
+    var selected by remember { mutableStateOf(setOf<Long>()) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     val visible = conversations.filter { !it.archived && !(prefs.hideBlocked && it.blocked) }
     val byTab = visible.groupBy { it.tab }
@@ -231,15 +248,34 @@ private fun MessagesPage(
         else -> null
     }.orEmpty().sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.date })
 
-    LaunchedEffect(pager.currentPage) { tabsState.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0)) }
+    LaunchedEffect(pager.currentPage) {
+        tabsState.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
+        selected = emptySet()
+    }
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    val selectedConvs = visible.filter { it.threadId in selected }
+    val toggle: (Long) -> Unit = { id -> selected = if (id in selected) selected - id else selected + id }
 
     Column(Modifier.fillMaxSize()) {
-        Header("Messages") {
+        if (selected.isNotEmpty()) {
+            SelectionBar(
+                count = selected.size,
+                onClose = { selected = emptySet() },
+                onRead = { vm.markAllRead(selected.toList()); selected = emptySet() },
+                onArchive = { vm.setArchived(selected, true); selected = emptySet() },
+                onBlock = { vm.blockMany(selectedConvs); selected = emptySet() },
+                onDelete = { confirmDelete = true },
+                onPin = { vm.pinMany(selected, !selectedConvs.all { it.pinned }); selected = emptySet() },
+                pinLabel = if (selectedConvs.isNotEmpty() && selectedConvs.all { it.pinned }) "Unpin" else "Pin to top",
+                onMove = { t -> vm.moveMany(selected, t); selected = emptySet() },
+            )
+        } else Header("Messages") {
             IconButton(onClick = openSearch) { Icon(Icons.Default.Search, "Search") }
             HeaderMenu(openSettings, openSpam) { close ->
                 DropdownMenuItem(text = { Text("Mark all as read") }, onClick = {
                     close(); vm.markAllRead(listFor(MsgTab.entries[pager.currentPage]).filter { it.unread > 0 }.map { it.threadId })
                 })
+                DropdownMenuItem(text = { Text("Archived") }, onClick = { close(); openArchived() })
             }
         }
         LazyRow(
@@ -257,11 +293,63 @@ private fun MessagesPage(
         }
         if (loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        } else HorizontalPager(pager, userScrollEnabled = prefs.swipeTabs, modifier = Modifier.fillMaxSize(), key = { it }) { page ->
+        } else HorizontalPager(
+            pager, userScrollEnabled = prefs.swipeMode == "TABS" && selected.isEmpty(),
+            modifier = Modifier.fillMaxSize(), key = { it },
+        ) { page ->
             when (MsgTab.entries[page]) {
                 MsgTab.OTP -> OtpList(otps, openThread)
                 MsgTab.STARRED -> StarredList(starred, openThread, vm)
-                else -> ConversationList(listFor(MsgTab.entries[page]), openThread, vm)
+                else -> ConversationList(
+                    listFor(MsgTab.entries[page]), selected, swipeActions = prefs.swipeMode == "ACTIONS",
+                    onOpen = { id -> if (selected.isEmpty()) openThread(id) else toggle(id) },
+                    onLongPress = toggle, vm = vm,
+                )
+            }
+        }
+    }
+
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete ${selected.size} conversation${if (selected.size > 1) "s" else ""}?") },
+        text = { Text("Messages are deleted from your phone. This can't be undone.") },
+        confirmButton = {
+            TextButton(onClick = { vm.deleteMany(selected); selected = emptySet(); confirmDelete = false }) {
+                Text("Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SelectionBar(
+    count: Int, onClose: () -> Unit, onRead: () -> Unit, onArchive: () -> Unit, onBlock: () -> Unit,
+    onDelete: () -> Unit, onPin: () -> Unit, pinLabel: String, onMove: (InboxTab) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Cancel selection") }
+            Text("$count selected", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            IconButton(onClick = onRead) { Icon(Icons.Default.DoneAll, "Mark as read") }
+            IconButton(onClick = onArchive) { Icon(Icons.Outlined.Archive, "Archive") }
+            IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete") }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                    DropdownMenuItem(text = { Text(pinLabel) }, onClick = { menu = false; onPin() })
+                    InboxTab.entries.forEach { t ->
+                        DropdownMenuItem(
+                            text = { Text("Always show in ${t.name.lowercase().replaceFirstChar { it.uppercase() }}") },
+                            onClick = { menu = false; onMove(t) },
+                        )
+                    }
+                    DropdownMenuItem(text = { Text("Block sender") }, onClick = { menu = false; onBlock() })
+                }
             }
         }
     }
@@ -298,58 +386,107 @@ private fun EmptyText(text: String) {
 }
 
 @Composable
-private fun ConversationList(list: List<Conversation>, openThread: (Long) -> Unit, vm: MainViewModel) {
+private fun ConversationList(
+    list: List<Conversation>,
+    selected: Set<Long>,
+    swipeActions: Boolean,
+    onOpen: (Long) -> Unit,
+    onLongPress: (Long) -> Unit,
+    vm: MainViewModel,
+) {
     if (list.isEmpty()) { EmptyText("Nothing here yet"); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
         items(list, key = { it.threadId }) { c ->
-            ConversationRow(c, onClick = { openThread(c.threadId) }, vm = vm)
+            if (swipeActions && selected.isEmpty()) SwipeRow(c, vm) {
+                ConversationRow(c, isSelected = false, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) })
+            } else {
+                ConversationRow(c, isSelected = c.threadId in selected, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) })
+            }
             HorizontalDivider(Modifier.padding(start = 88.dp, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
 
+/** Swipe right: mark read. Swipe left: archive. */
 @Composable
-private fun ConversationRow(c: Conversation, onClick: () -> Unit, vm: MainViewModel) {
-    var menu by remember { mutableStateOf(false) }
+private fun SwipeRow(c: Conversation, vm: MainViewModel, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+        when (v) {
+            SwipeToDismissBoxValue.StartToEnd -> { vm.markRead(c.threadId); vm.refresh(); false }
+            SwipeToDismissBoxValue.EndToStart -> { vm.setArchived(listOf(c.threadId), true); true }
+            else -> false
+        }
+    })
+    SwipeToDismissBox(
+        state = state,
+        enableDismissFromStartToEnd = c.unread > 0,
+        backgroundContent = {
+            val toRight = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            val color = if (toRight) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer
+            val fg = if (toRight) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onTertiaryContainer
+            Row(
+                Modifier.fillMaxSize().background(color).padding(horizontal = 28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (toRight) Arrangement.Start else Arrangement.End,
+            ) {
+                Icon(if (toRight) Icons.Default.DoneAll else Icons.Outlined.Archive, null, tint = fg)
+                Spacer(Modifier.width(10.dp))
+                Text(if (toRight) "Mark as read" else "Archive", color = fg, fontWeight = FontWeight.SemiBold)
+            }
+        },
+    ) { Box(Modifier.background(MaterialTheme.colorScheme.surface)) { content() } }
+}
+
+@Composable
+private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val unread = c.unread > 0
-    Box {
-        Row(
-            Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { menu = true })
-                .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Avatar(c.sender.header ?: c.title, size = 52)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (c.pinned) {
-                        Icon(Icons.Default.PushPin, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    Text(
-                        c.title, Modifier.weight(1f), fontSize = 18.sp,
-                        fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        formatTime(c.date), fontSize = 14.sp,
-                        color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isSelected) {
+            Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
+            }
+        } else Avatar(c.sender.header ?: c.title, size = 52)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (c.pinned) {
+                    Icon(Icons.Default.PushPin, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(4.dp))
                 }
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        c.snippet.replace('\n', ' '), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontSize = 16.sp,
-                        color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (unread) {
-                        Spacer(Modifier.width(10.dp))
-                        Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                            Text("${c.unread}", fontSize = 13.sp, modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp))
-                        }
+                Text(
+                    c.title, Modifier.weight(1f), fontSize = 18.sp,
+                    fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    formatTime(c.date), fontSize = 14.sp,
+                    color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    c.snippet.replace('\n', ' '), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 16.sp,
+                    color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (unread) {
+                    Spacer(Modifier.width(10.dp))
+                    Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+                        Text("${c.unread}", fontSize = 13.sp, modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp))
                     }
                 }
+            }
+            if (c.scam != null) {
+                Spacer(Modifier.height(6.dp))
+                ScamChip()
+            } else {
                 val r = c.result
                 if (r.otp != null || r.money?.direction != null || r.category == app.sift.sms.classify.MessageClassifier.Category.BILL) {
                     Spacer(Modifier.height(6.dp))
@@ -357,17 +494,40 @@ private fun ConversationRow(c: Conversation, onClick: () -> Unit, vm: MainViewMo
                 }
             }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
-            if (unread) DropdownMenuItem(text = { Text("Mark as read") }, onClick = { menu = false; vm.markRead(c.threadId); vm.refresh() })
-            DropdownMenuItem(text = { Text(if (c.pinned) "Unpin" else "Pin to top") }, onClick = { menu = false; vm.togglePin(c.threadId) })
-            InboxTab.entries.filter { it != c.tab }.forEach { t ->
-                DropdownMenuItem(
-                    text = { Text("Always show in ${t.name.lowercase().replaceFirstChar { it.uppercase() }}") },
-                    onClick = { menu = false; vm.moveTo(c.threadId, t) },
-                )
+    }
+}
+
+@Composable
+fun ScamChip() {
+    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Warning, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+            Spacer(Modifier.width(4.dp))
+            Text("Possible scam", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+        }
+    }
+}
+
+/** Archived conversations, opened from the Messages menu. */
+@Composable
+fun ArchivedScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> Unit) {
+    val conversations by vm.conversations.collectAsStateWithLifecycle()
+    val archived = conversations.filter { it.archived }.sortedByDescending { it.date }
+    Scaffold(topBar = {
+        androidx.compose.material3.TopAppBar(
+            title = { Text("Archived") },
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+        )
+    }) { padding ->
+        if (archived.isEmpty()) Box(Modifier.padding(padding)) { EmptyText("No archived chats. Swipe a chat left, or select it and tap Archive.") }
+        else LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            items(archived, key = { it.threadId }) { c ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { ConversationRow(c, false, onClick = { openThread(c.threadId) }, onLongClick = {}) }
+                    TextButton(onClick = { vm.setArchived(listOf(c.threadId), false) }, modifier = Modifier.padding(end = 8.dp)) { Text("Unarchive") }
+                }
+                HorizontalDivider(Modifier.padding(start = 88.dp, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
             }
-            DropdownMenuItem(text = { Text("Block sender") }, onClick = { menu = false; vm.block(c) })
-            DropdownMenuItem(text = { Text("Delete conversation") }, onClick = { menu = false; vm.delete(c.threadId) })
         }
     }
 }
@@ -462,13 +622,13 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
                 Button(onClick = unlock) { Text("Unlock") }
             }
             d == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else -> FinanceContent(d, openThread)
+            else -> FinanceContent(d, openThread, vm)
         }
     }
 }
 
 @Composable
-private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit) {
+private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: MainViewModel) {
     var filter by rememberSaveable { mutableIntStateOf(0) } // 0 all, 1 spent, 2 received
     val txns = when (filter) { 1 -> f.txns.filter { it.debit }; 2 -> f.txns.filter { !it.debit }; else -> f.txns }
     val month = LocalDate.now().month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
@@ -497,6 +657,12 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit) {
                 }
             }
         }
+        if (f.cards.isNotEmpty()) {
+            item { Text("Credit card bills", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp)) }
+            items(f.cards, key = { "card" + it.smsId }) { card ->
+                CardBillRow(card, onOpen = { openThread(card.threadId) }, onPaid = { vm.setStatementPaid(card.smsId, !card.paid) })
+            }
+        }
         if (f.accounts.isNotEmpty()) {
             item { Text("Accounts & cards", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 10.dp)) }
             item {
@@ -515,6 +681,46 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit) {
         }
         if (txns.isEmpty()) item { EmptyText("No bank or UPI transactions found in the last 4 months.") }
         items(txns.take(300), key = { it.smsId }) { t -> TxnRow(t) { openThread(t.threadId) } }
+    }
+}
+
+@Composable
+private fun CardBillRow(card: app.sift.sms.data.CardBill, onOpen: () -> Unit, onPaid: () -> Unit) {
+    val days = card.dueEpochDay?.let { it - LocalDate.now().toEpochDay() }
+    val overdue = !card.paid && days != null && days < 0
+    val soon = !card.paid && days != null && days in 0..3
+    val statusColor = when {
+        card.paid -> Credit
+        overdue || soon -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.CreditCard, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("${card.bank}${card.tail?.let { " •• $it" } ?: ""}", fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val due = card.dueEpochDay?.let { d ->
+                val date = app.sift.sms.classify.Extractors.pretty(LocalDate.ofEpochDay(d)).substringBeforeLast(" ")
+                when {
+                    card.paid -> if (card.paidFromSms) "Paid (payment SMS received)" else "Marked as paid"
+                    days == null -> "Due $date"
+                    days < 0 -> "Overdue by ${-days} day${if (days < -1) "s" else ""} (was due $date)"
+                    days == 0L -> "Due today"
+                    days == 1L -> "Due tomorrow"
+                    else -> "Due $date · in $days days"
+                }
+            } ?: if (card.paid) "Paid" else "Due date not in SMS"
+            Text(due, fontSize = 13.sp, color = statusColor, fontWeight = if (overdue || soon) FontWeight.SemiBold else FontWeight.Normal)
+            card.minDue?.let { Text("Minimum due ${rupees(it)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            card.totalDue?.let { Text(rupees(it), fontWeight = FontWeight.SemiBold, color = if (card.paid) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface) }
+            if (!card.paidFromSms) TextButton(onClick = onPaid, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                Text(if (card.paid) "Undo" else "Mark paid", fontSize = 13.sp)
+            }
+        }
     }
 }
 

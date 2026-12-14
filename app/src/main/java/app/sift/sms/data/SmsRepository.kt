@@ -17,6 +17,7 @@ import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
 import app.sift.sms.classify.Extractors
 import app.sift.sms.classify.MessageClassifier
+import app.sift.sms.classify.ScamDetector
 import app.sift.sms.classify.MessageClassifier.Result
 import app.sift.sms.classify.MessageClassifier.SenderInfo
 import app.sift.sms.classify.MessageClassifier.Tab
@@ -38,6 +39,7 @@ data class Conversation(
     val blocked: Boolean,
     val pinned: Boolean,
     val archived: Boolean,
+    val scam: ScamDetector.Risk? = null,
 ) {
     val title: String get() = name ?: address
     val canReply: Boolean get() = sender.type == MessageClassifier.SenderType.PERSONAL
@@ -56,6 +58,7 @@ data class Message(
     val result: Result,
     val isMms: Boolean = false,
     val imageUris: List<Uri> = emptyList(),
+    val scam: ScamDetector.Risk? = null,
 )
 
 data class OtpItem(
@@ -98,12 +101,27 @@ data class Txn(
     val merchant: String?,
 )
 
+data class CardBill(
+    val smsId: Long,
+    val threadId: Long,
+    val bank: String,
+    val tail: String?,
+    val totalDue: Double?,
+    val minDue: Double?,
+    val dueEpochDay: Long?,
+    val statementAt: Long,
+    val paid: Boolean,
+    /** True when a "payment received" SMS was found; false when marked by hand. */
+    val paidFromSms: Boolean,
+)
+
 data class FinanceOverview(
     val monthSpent: Double,
     val monthReceived: Double,
     val lastMonthSpent: Double,
     val accounts: List<Account>,
     val txns: List<Txn>,
+    val cards: List<CardBill> = emptyList(),
 )
 
 class SmsRepository(private val context: Context, private val db: LocalDb) {
@@ -183,10 +201,12 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 ?: MessageClassifier.tabFor(sender, snippet)
             val blocked = normalizeAddress(address) in blockedAddr ||
                 keywords.any { snippet.contains(it, ignoreCase = true) }
+            val name = if (sender.type == MessageClassifier.SenderType.PERSONAL) contactName(address) else null
             Conversation(
                 threadId = threadId,
                 address = address,
-                name = if (sender.type == MessageClassifier.SenderType.PERSONAL) contactName(address) else null,
+                name = name,
+                scam = ScamDetector.check(sender, snippet, isContact = name != null),
                 snippet = snippet.ifEmpty { "Media message" },
                 date = c.long(Telephony.Threads.DATE),
                 unread = unread[threadId] ?: 0,
@@ -220,10 +240,12 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 c.int(Telephony.Sms.STATUS) == Telephony.Sms.STATUS_COMPLETE -> MsgStatus.DELIVERED
                 else -> MsgStatus.SENT
             }
+            val sender = MessageClassifier.parseSender(address)
             Message(
                 id = c.long(Telephony.Sms._ID), threadId = threadId, address = address, body = body,
                 date = c.long(Telephony.Sms.DATE), incoming = incoming, status = status,
-                result = MessageClassifier.classify(MessageClassifier.parseSender(address), body),
+                result = MessageClassifier.classify(sender, body),
+                scam = if (incoming) ScamDetector.check(sender, body, isContact = contactName(address) != null) else null,
             )
         }
         (sms + mmsMessages(threadId)).sortedBy { it.date }
@@ -320,6 +342,9 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         val since = System.currentTimeMillis() - days * 86_400_000L
         val accounts = LinkedHashMap<String, Account>()
         val txns = ArrayList<Txn>()
+        val statements = LinkedHashMap<String, CardBill>() // newest statement per card
+        val cardPayments = ArrayList<Triple<String, String?, Long>>()
+        val since60 = System.currentTimeMillis() - 60 * 86_400_000L
         var spent = 0.0
         var received = 0.0
         var lastSpent = 0.0
@@ -334,10 +359,20 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 if (sender.type != MessageClassifier.SenderType.BUSINESS) continue
                 val body = c.getString(3).orEmpty()
                 val category = MessageClassifier.classify(sender, body).category
-                if (category != MessageClassifier.Category.TRANSACTION) continue
                 val date = c.getLong(4)
                 val threadId = c.getLong(1)
                 val bank = sender.header?.let { Extractors.prettyHeader(it) } ?: address
+                if (category != MessageClassifier.Category.OTP && category != MessageClassifier.Category.PROMOTION) {
+                    Extractors.cardPayment(body)?.let { (tail, _) -> cardPayments += Triple(bank, tail, date) }
+                    if (date > since60) Extractors.cardStatement(body)?.let { st ->
+                        val key = "$bank|${st.tail ?: "-"}"
+                        if (key !in statements) statements[key] = CardBill(
+                            c.getLong(0), threadId, bank, st.tail, st.totalDue, st.minDue, st.due?.toEpochDay(), date,
+                            paid = false, paidFromSms = false,
+                        )
+                    }
+                }
+                if (category != MessageClassifier.Category.TRANSACTION) continue
                 val t = Extractors.transaction(body)
                 val tail: String?
                 val isCard: Boolean
@@ -364,7 +399,13 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 }
             }
         }
-        FinanceOverview(spent, received, lastSpent, accounts.values.toList(), txns)
+        val markedPaid = context.getSharedPreferences("sift_state", Context.MODE_PRIVATE)
+            .getStringSet("paidStatements", emptySet()).orEmpty()
+        val cards = statements.values.map { st ->
+            val auto = cardPayments.any { (b, t, d) -> b == st.bank && d > st.statementAt && (t == null || st.tail == null || t == st.tail) }
+            st.copy(paid = auto || st.smsId.toString() in markedPaid, paidFromSms = auto)
+        }.sortedWith(compareBy<CardBill> { it.paid }.thenBy { it.dueEpochDay ?: Long.MAX_VALUE })
+        FinanceOverview(spent, received, lastSpent, accounts.values.toList(), txns, cards)
     }
 
     suspend fun search(query: String): List<Message> = withContext(Dispatchers.IO) {

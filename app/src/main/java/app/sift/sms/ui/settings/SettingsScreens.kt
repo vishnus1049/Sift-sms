@@ -238,8 +238,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                 )
             }
             item {
-                FlatRow(Icons.Outlined.SwapHoriz, "Swipe between tabs", "Swipe left or right to change inbox tab", checked = p.swipeTabs,
-                    onClick = { vm.updatePrefs { it.copy(swipeTabs = !it.swipeTabs) } })
+                FlatRow(
+                    Icons.Outlined.SwapHoriz, "Swipe actions",
+                    value = if (p.swipeMode == "TABS") "Tab change" else "Read / Archive",
+                    onClick = { dialog = "swipe" },
+                )
             }
             item {
                 FlatRow(Icons.AutoMirrored.Outlined.Chat, "Show quick replies", "One-tap replies in personal chats", checked = p.quickReplies,
@@ -255,6 +258,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
 
             item { SectionHeader("OTPs") }
+            item {
+                FlatRow(Icons.Outlined.Lock, "Hide OTP on lock screen", "Show the code only after unlocking", checked = p.hideOtpOnLock,
+                    onClick = { vm.updatePrefs { it.copy(hideOtpOnLock = !it.hideOtpOnLock) } })
+            }
             item {
                 FlatRow(Icons.Outlined.ContentCopy, "Auto-copy OTP", "Copy the code as soon as it arrives", checked = p.otpAutoCopy,
                     onClick = { vm.updatePrefs { it.copy(otpAutoCopy = !it.otpAutoCopy) } })
@@ -337,6 +344,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         "sim" -> ChoiceDialog(
             "Send SMS from", listOf("-1" to "Phone default") + sims.map { it.subId.toString() to it.label },
             p.defaultSubId.toString(), { k -> vm.updatePrefs { it.copy(defaultSubId = k.toInt()) } }, { dialog = null },
+        )
+        "swipe" -> ChoiceDialog(
+            "Swipe actions",
+            listOf("ACTIONS" to "Swipe a chat right to mark read, left to archive", "TABS" to "Swipe to change tab"),
+            p.swipeMode, { k -> vm.updatePrefs { it.copy(swipeMode = k) } }, { dialog = null },
         )
         "otp" -> ChoiceDialog(
             "Delete OTPs after", listOf("24" to "1 day", "48" to "2 days", "168" to "7 days"),
