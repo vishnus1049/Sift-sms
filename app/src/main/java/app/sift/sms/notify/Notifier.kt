@@ -102,33 +102,9 @@ object Notifier {
             .addAction(0, "Mark read", action(context, NotificationActionReceiver.ACTION_MARK_READ, threadId))
 
         if (result.otp != null) {
-            val copy = action(context, NotificationActionReceiver.ACTION_COPY_OTP, threadId, { putExtra(NotificationActionReceiver.EXTRA_OTP, result.otp) })
-            b.setContentTitle("OTP ${result.otp} · $title")
-            b.addAction(0, "Copy ${result.otp}", copy)
-            b.setTimeoutAfter(15 * 60_000L) // OTP notifications expire on their own
-
-            // Collapsed: big code with Copy / Delete buttons. Expanded: title + full message + actions.
-            val collapsed = RemoteViews(context.packageName, R.layout.notif_otp_collapsed).apply {
-                setTextViewText(R.id.otp_code, result.otp)
-                setTextViewText(R.id.otp_from, "OTP from $title")
-                setOnClickPendingIntent(R.id.otp_copy, copy)
-                if (smsId != null) {
-                    setOnClickPendingIntent(
-                        R.id.otp_delete,
-                        action(context, NotificationActionReceiver.ACTION_DELETE_SMS, threadId, { putExtra(NotificationActionReceiver.EXTRA_SMS_ID, smsId) }),
-                    )
-                } else {
-                    setViewVisibility(R.id.otp_delete, android.view.View.GONE)
-                }
-            }
-            val expanded = RemoteViews(context.packageName, R.layout.notif_otp_expanded).apply {
-                setTextViewText(R.id.exp_title, "OTP ${result.otp} · $title")
-                setTextViewText(R.id.exp_body, body)
-            }
-            b.setStyle(NotificationCompat.DecoratedCustomViewStyle())
-                .setCustomContentView(collapsed)
-                .setCustomBigContentView(expanded)
-                .setCustomHeadsUpContentView(collapsed)
+            @Suppress("MissingPermission")
+            NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(context, threadId, address, title, body, result.otp, smsId, copied = false))
+            return
         }
         if (tab == Tab.PERSONAL && result.otp == null) {
             val remoteInput = RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build()
@@ -140,6 +116,74 @@ object Notifier {
         }
         @Suppress("MissingPermission")
         NotificationManagerCompat.from(context).notify(threadId.toInt(), b.build())
+    }
+
+    /**
+     * OTP notification. Collapsed: big code with Copy and Delete. After the first Copy it is re-posted
+     * silently with Copy replaced by Dismiss; swiping it away still works.
+     */
+    private fun buildOtp(
+        context: Context, threadId: Long, address: String, title: String, body: String,
+        otp: String, smsId: Long?, copied: Boolean,
+    ): android.app.Notification {
+        val copy = action(context, NotificationActionReceiver.ACTION_COPY_OTP, threadId, {
+            putExtra(NotificationActionReceiver.EXTRA_OTP, otp)
+            putExtra(NotificationActionReceiver.EXTRA_ADDRESS, address)
+            putExtra(NotificationActionReceiver.EXTRA_TITLE, title)
+            putExtra(NotificationActionReceiver.EXTRA_BODY, body)
+            putExtra(NotificationActionReceiver.EXTRA_SMS_ID, smsId ?: -1L)
+        })
+        val dismiss = action(context, NotificationActionReceiver.ACTION_MARK_READ, threadId)
+        val collapsed = RemoteViews(context.packageName, R.layout.notif_otp_collapsed).apply {
+            setTextViewText(R.id.otp_code, otp)
+            setTextViewText(R.id.otp_from, if (copied) "Copied · OTP from $title" else "OTP from $title")
+            if (copied) {
+                setImageViewResource(R.id.otp_copy_icon, R.drawable.ic_notif_close)
+                setTextViewText(R.id.otp_copy_label, "Dismiss")
+                setOnClickPendingIntent(R.id.otp_copy, dismiss)
+            } else {
+                setOnClickPendingIntent(R.id.otp_copy, copy)
+            }
+            if (smsId != null && smsId > 0) {
+                setOnClickPendingIntent(
+                    R.id.otp_delete,
+                    action(context, NotificationActionReceiver.ACTION_DELETE_SMS, threadId, { putExtra(NotificationActionReceiver.EXTRA_SMS_ID, smsId) }),
+                )
+            } else {
+                setViewVisibility(R.id.otp_delete, android.view.View.GONE)
+            }
+        }
+        val expanded = RemoteViews(context.packageName, R.layout.notif_otp_expanded).apply {
+            setTextViewText(R.id.exp_title, "OTP $otp · $title")
+            setTextViewText(R.id.exp_body, body)
+        }
+        val b = NotificationCompat.Builder(context, CH_OTP)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("OTP $otp · $title")
+            .setContentText(body)
+            .setContentIntent(openThreadIntent(context, threadId))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setOnlyAlertOnce(true)
+            .setSilent(copied)
+            .setTimeoutAfter(15 * 60_000L) // OTP notifications expire on their own
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(collapsed)
+            .setCustomBigContentView(expanded)
+            .setCustomHeadsUpContentView(collapsed)
+        if (copied) {
+            b.addAction(0, "Mark read", dismiss).addAction(0, "Dismiss", dismiss)
+        } else {
+            b.addAction(0, "Mark read", dismiss).addAction(0, "Copy $otp", copy)
+        }
+        return b.build()
+    }
+
+    /** Re-posts the OTP notification in its "copied" state (Copy → Dismiss). */
+    fun showOtpCopied(context: Context, threadId: Long, address: String, title: String, body: String, otp: String, smsId: Long?) {
+        if (!canNotify(context)) return
+        @Suppress("MissingPermission")
+        NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(context, threadId, address, title, body, otp, smsId, copied = true))
     }
 
     fun showReminder(context: Context, r: Reminder, title: String, text: String) {

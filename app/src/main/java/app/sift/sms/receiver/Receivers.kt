@@ -112,6 +112,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val EXTRA_NOTIFICATION_ID = "notification_id"
         const val EXTRA_OTP = "otp"
         const val EXTRA_ADDRESS = "address"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_BODY = "body"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -121,17 +123,15 @@ class NotificationActionReceiver : BroadcastReceiver() {
             ACTION_COPY_OTP -> {
                 val otp = intent.getStringExtra(EXTRA_OTP) ?: return
                 Notifier.copyToClipboard(context, "OTP", otp)
-                // First tap copies and keeps the notification; a second tap on Copy also dismisses it.
-                val state = context.getSharedPreferences("otp_copy", Context.MODE_PRIVATE)
-                val key = "$threadId:$otp"
-                if (state.getBoolean(key, false)) {
-                    state.edit().remove(key).apply()
-                    Notifier.cancel(context, threadId)
-                    runAsync { repo.markRead(threadId) }
-                } else {
-                    state.edit().clear().putBoolean(key, true).apply()
-                    Toast.makeText(context, "OTP $otp copied. Tap Copy again to dismiss.", Toast.LENGTH_SHORT).show()
-                }
+                // Keep the notification but swap Copy for Dismiss; swiping still clears it.
+                Notifier.showOtpCopied(
+                    context, threadId,
+                    intent.getStringExtra(EXTRA_ADDRESS).orEmpty(),
+                    intent.getStringExtra(EXTRA_TITLE).orEmpty(),
+                    intent.getStringExtra(EXTRA_BODY).orEmpty(),
+                    otp,
+                    intent.getLongExtra(EXTRA_SMS_ID, -1L).takeIf { it > 0 },
+                )
             }
             ACTION_MARK_READ -> {
                 Notifier.cancel(context, threadId)
