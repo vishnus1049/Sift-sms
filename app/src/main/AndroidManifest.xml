@@ -73,6 +73,18 @@
         </receiver>
 
         <receiver android:name=".receiver.SmsStatusReceiver" android:exported="false" />
+        <receiver android:name=".mms.MmsDownloadedReceiver" android:exported="false" />
+
+        <!-- Lets the system MMS service write downloaded MMS PDUs into our cache. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.mmsfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/mms_paths" />
+        </provider>
         <receiver android:name=".receiver.NotificationActionReceiver" android:exported="false" />
 
         <!-- Required for default SMS app: "respond via message" from the dialer -->

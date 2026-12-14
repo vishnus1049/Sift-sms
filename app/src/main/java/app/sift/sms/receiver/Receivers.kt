@@ -65,16 +65,10 @@ class SmsDeliverReceiver : BroadcastReceiver() {
     }
 }
 
-/**
- * Incoming MMS notification. v0.1 does not download MMS content yet; we alert the user
- * so nothing is missed silently. (Planned: SmsManager.downloadMultimediaMessage + PDU parse.)
- */
+/** Incoming MMS notification (M-Notification.ind) → download in the background. */
 class MmsWapPushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        Notifier.showSimple(
-            context, 9001, "MMS received",
-            "Sift doesn't download MMS yet. Switch default app temporarily to view it.",
-        )
+        app.sift.sms.mms.MmsDownloader.onWapPush(context, intent)
     }
 }
 

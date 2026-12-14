@@ -142,6 +142,20 @@ object Notifier {
         NotificationManagerCompat.from(context).notify(id, b.build())
     }
 
+    fun showMmsFailed(context: Context, id: Int, from: String, retry: PendingIntent) {
+        if (!canNotify(context)) return
+        val b = NotificationCompat.Builder(context, CH_PERSONAL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Couldn't download MMS")
+            .setContentText(if (from.isNotBlank()) "From $from. Turn on mobile data and tap Retry." else "Turn on mobile data and tap Retry.")
+            .setAutoCancel(true)
+            .addAction(0, "Retry", retry)
+        @Suppress("MissingPermission")
+        NotificationManagerCompat.from(context).notify(id, b.build())
+    }
+
+    fun cancelId(context: Context, id: Int) = NotificationManagerCompat.from(context).cancel(id)
+
     fun cancel(context: Context, threadId: Long) = NotificationManagerCompat.from(context).cancel(threadId.toInt())
 
     fun showSimple(context: Context, id: Int, title: String, text: String) {
