@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     private val pendingRoute = MutableStateFlow<String?>(null)
     private var isDefault by mutableStateOf(false)
+    private var roleStatus by mutableStateOf<String?>(null)
 
     private val permissions = buildList {
         add(Manifest.permission.READ_SMS); add(Manifest.permission.SEND_SMS); add(Manifest.permission.RECEIVE_SMS)
@@ -73,9 +75,11 @@ class MainActivity : ComponentActivity() {
 
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
-    private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+    private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         checkDefault()
         if (isDefault) permLauncher.launch(permissions)
+        else roleStatus = "Android didn't switch the default (result ${res.resultCode}). " +
+            "Use the button below and pick Sift under \"SMS app\"."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,7 +90,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             SiftTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    if (isDefault) SiftNavHost(pendingRoute) else Onboarding(::requestDefault)
+                    if (isDefault) SiftNavHost(pendingRoute) else Onboarding(roleStatus, ::requestDefault, ::openDefaultAppsSettings)
                 }
             }
         }
@@ -106,10 +110,27 @@ class MainActivity : ComponentActivity() {
         isDefault = Telephony.Sms.getDefaultSmsPackage(this) == packageName
     }
 
+    private fun openDefaultAppsSettings() {
+        val intents = listOf(
+            Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+            Intent(android.provider.Settings.ACTION_SETTINGS),
+        )
+        for (i in intents) {
+            if (runCatching { startActivity(i) }.isSuccess) return
+        }
+    }
+
     private fun requestDefault() {
+        roleStatus = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val rm = getSystemService(RoleManager::class.java)
-            if (rm.isRoleAvailable(RoleManager.ROLE_SMS)) roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_SMS))
+            when {
+                rm == null || !rm.isRoleAvailable(RoleManager.ROLE_SMS) ->
+                    roleStatus = "This phone doesn't offer the SMS role to apps. Use the button below."
+                rm.isRoleHeld(RoleManager.ROLE_SMS) -> checkDefault()
+                else -> runCatching { roleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_SMS)) }
+                    .onFailure { roleStatus = "Couldn't open the system prompt (${it.javaClass.simpleName}). Use the button below." }
+            }
         } else {
             @Suppress("DEPRECATION")
             roleLauncher.launch(
@@ -184,7 +205,7 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
 }
 
 @Composable
-private fun Onboarding(onSetDefault: () -> Unit) {
+private fun Onboarding(status: String?, onSetDefault: () -> Unit, onOpenSettings: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -202,5 +223,11 @@ private fun Onboarding(onSetDefault: () -> Unit) {
         )
         Spacer(Modifier.size(32.dp))
         Button(onClick = onSetDefault, Modifier.fillMaxWidth()) { Text("Set as default SMS app") }
+        Spacer(Modifier.size(12.dp))
+        OutlinedButton(onClick = onOpenSettings, Modifier.fillMaxWidth()) { Text("Choose in Settings → Default apps") }
+        if (status != null) {
+            Spacer(Modifier.size(16.dp))
+            Text(status, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
