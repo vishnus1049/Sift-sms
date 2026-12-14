@@ -59,6 +59,7 @@ import androidx.navigation.navArgument
 import app.sift.sms.sift
 import app.sift.sms.ui.conversation.ConversationScreen
 import app.sift.sms.ui.inbox.InboxScreen
+import app.sift.sms.ui.inbox.ArchivedScreen
 import app.sift.sms.ui.common.AppIcon
 import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.scale
@@ -246,7 +247,7 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
         }
         composable("search") { SearchScreen(onBack = { nav.popBackStack() }, openThread = open) }
         composable("settings") { SettingsScreen(mainVm, onBack = { nav.popBackStack() }, openRules = { nav.navigate("rules") }) }
-        composable("archived") { app.sift.sms.ui.inbox.ArchivedScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
+        composable("archived") { ArchivedScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
         composable("rules") { MessageRulesScreen(mainVm, onBack = { nav.popBackStack() }) }
         composable("spam") { SpamScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
         composable("upcoming") { UpcomingScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }

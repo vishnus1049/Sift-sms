@@ -10,6 +10,7 @@ import android.provider.Telephony
 import android.widget.Toast
 import androidx.core.app.RemoteInput
 import app.sift.sms.classify.MessageClassifier
+import app.sift.sms.classify.ScamDetector
 import app.sift.sms.notify.Notifier
 import app.sift.sms.sift
 import app.sift.sms.ui.MainActivity
@@ -57,7 +58,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             val title = sender.header ?: app.repo.contactName(address) ?: address
             val prefs = app.settings.current
 
-            val scam = app.sift.sms.classify.ScamDetector.check(sender, body, isContact = app.repo.contactName(address) != null)
+            val scam = ScamDetector.check(sender, body, isContact = app.repo.contactName(address) != null)
             // A new message brings an archived chat back to the inbox.
             app.db.meta().override(threadId)?.takeIf { it.archived }?.let { app.db.meta().setOverride(it.copy(archived = false)) }
             val otp = result.otp
