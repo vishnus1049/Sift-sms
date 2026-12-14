@@ -77,8 +77,7 @@ class MainActivity : ComponentActivity() {
 
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         checkDefault()
-        if (isDefault) permLauncher.launch(permissions)
-        else roleStatus = "Android didn't switch the default (result ${res.resultCode}). " +
+        if (!isDefault) roleStatus = "Android didn't switch the default (result ${res.resultCode}). " +
             "Use the button below and pick Sift under \"SMS app\"."
     }
 
@@ -107,7 +106,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun checkDefault() {
-        isDefault = Telephony.Sms.getDefaultSmsPackage(this) == packageName
+        // On Android 10+ ask RoleManager directly; getDefaultSmsPackage() can return
+        // null/stale values on some OEM builds (seen on Samsung One UI).
+        val roleHeld = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_SMS) == true
+        val nowDefault = roleHeld || Telephony.Sms.getDefaultSmsPackage(this) == packageName
+        if (nowDefault && !isDefault) {
+            isDefault = true
+            roleStatus = null
+            permLauncher.launch(permissions)
+        } else if (!nowDefault) {
+            isDefault = false
+        }
     }
 
     private fun openDefaultAppsSettings() {
