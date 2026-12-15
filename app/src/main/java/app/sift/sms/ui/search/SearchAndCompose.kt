@@ -2,6 +2,12 @@
 
 package app.sift.sms.ui.search
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.font.FontWeight
+import app.sift.sms.data.SearchHit
+import app.sift.sms.ui.common.excerpt
+import app.sift.sms.ui.common.highlighted
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -89,24 +95,45 @@ private fun PillField(
 fun SearchScreen(onBack: () -> Unit, openThread: (Long) -> Unit) {
     val repo = LocalContext.current.sift.repo
     var q by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Message>>(emptyList()) }
+    var results by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(q) { delay(250); results = repo.search(q.trim()) }
+    val term = q.trim()
 
-    Scaffold(topBar = { PillField(q, { q = it }, "Search messages, senders, amounts", onBack, focus) }) { padding ->
+    Scaffold(topBar = { PillField(q, { q = it }, "Search messages, names, numbers", onBack, focus) }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
-            if (q.isNotBlank() && results.isEmpty()) item {
+            if (term.isNotEmpty() && results.isEmpty()) item {
                 Text("No matches", Modifier.padding(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            itemsIndexed(results, key = { _, m -> m.id }) { i, m ->
-                GroupedItem(i, results.size, onClick = { openThread(m.threadId) }) {
+            if (results.isNotEmpty()) item {
+                Text(
+                    "${results.size}${if (results.size == 300) "+" else ""} messages",
+                    Modifier.padding(start = 24.dp, top = 4.dp, bottom = 4.dp),
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(results, key = { it.message.id }) { hit ->
+                val m = hit.message
+                Row(
+                    Modifier.fillMaxWidth().clickable { openThread(m.threadId) }.padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(hit.title, size = 48, photo = hit.photo)
+                    Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
-                        Row {
-                            Text(m.address, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                            Text(formatTime(m.date), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                highlighted(hit.title, term), Modifier.weight(1f), fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(formatTime(m.date), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(richText(m.body, MaterialTheme.colorScheme.primary, q.trim()), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            highlighted((if (m.incoming) "" else "You: ") + excerpt(m.body, term), term),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

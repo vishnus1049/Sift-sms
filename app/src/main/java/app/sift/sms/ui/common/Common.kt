@@ -123,6 +123,20 @@ fun formatTime(millis: Long, full: Boolean = false): String {
     return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(millis))
 }
 
+private val HighlightBg = Color(0xFFFFE53B)
+
+/** Plain text with every match of [q] on a yellow background (search results). */
+fun highlighted(text: String, q: String): AnnotatedString = buildAnnotatedString { appendHighlighted(text, q) }
+
+/** One-line excerpt that starts shortly before the first match, so the match is visible. */
+fun excerpt(body: String, q: String, before: Int = 22): String {
+    val flat = body.replace('\n', ' ')
+    val i = flat.indexOf(q, ignoreCase = true)
+    if (i <= before) return flat
+    val start = flat.lastIndexOf(' ', i - before).takeIf { it in (i - before - 12) until i }?.plus(1) ?: (i - before)
+    return "…" + flat.substring(start)
+}
+
 private val URL = Regex("""(https?://\S+|www\.\S+|\b[a-z0-9-]+\.(?:in|com|co|me|ly|io|app|org|net)/\S*)""", RegexOption.IGNORE_CASE)
 
 /** Message text with tappable links and optional search highlight. */
@@ -152,7 +166,7 @@ private fun AnnotatedString.Builder.appendHighlighted(text: String, q: String?) 
         val j = text.indexOf(q, i, ignoreCase = true)
         if (j < 0) { append(text.substring(i)); return }
         append(text.substring(i, j))
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold, background = Color(0x55FFC107))) { append(text.substring(j, j + q.length)) }
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold, background = HighlightBg, color = Color.Black)) { append(text.substring(j, j + q.length)) }
         i = j + q.length
     }
 }

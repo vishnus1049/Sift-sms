@@ -80,6 +80,8 @@ data class SimInfo(val subId: Int, val slot: Int, val carrier: String) {
 
 data class MoneySummary(val spent: Double, val received: Double, val count: Int)
 
+data class SearchHit(val message: Message, val title: String, val photo: String?)
+
 data class ContactHit(val name: String, val number: String, val photo: String? = null)
 
 data class Account(
@@ -430,24 +432,36 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         FinanceOverview(spent, received, lastSpent, accounts.values.toList(), txns, cards)
     }
 
-    suspend fun search(query: String): List<Message> = withContext(Dispatchers.IO) {
+    /** Search message text, sender numbers/IDs and contact names. Newest first. */
+    suspend fun search(query: String): List<SearchHit> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
+        val q = query.trim()
+        // Contacts whose name matches → their numbers (last 10 digits) also count as a match.
+        val contactNumbers = if (q.any { it.isLetter() }) {
+            searchContacts(q).map { it.number.filter(Char::isDigit).takeLast(10) }.filter { it.length >= 6 }.distinct().take(20)
+        } else emptyList()
+        val where = StringBuilder("${Telephony.Sms.BODY} LIKE ? OR ${Telephony.Sms.ADDRESS} LIKE ?")
+        val args = mutableListOf("%$q%", "%$q%")
+        contactNumbers.forEach { where.append(" OR ${Telephony.Sms.ADDRESS} LIKE ?"); args += "%$it" }
         cr.query(
             Telephony.Sms.CONTENT_URI,
             arrayOf(Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
-            "${Telephony.Sms.BODY} LIKE ? OR ${Telephony.Sms.ADDRESS} LIKE ?", arrayOf("%$query%", "%$query%"),
-            "${Telephony.Sms.DATE} DESC",
+            where.toString(), args.toTypedArray(), "${Telephony.Sms.DATE} DESC",
         ).mapAll { c ->
             val address = c.str(Telephony.Sms.ADDRESS).orEmpty()
             val body = c.str(Telephony.Sms.BODY).orEmpty()
+            val sender = MessageClassifier.parseSender(address)
             Message(
                 id = c.long(Telephony.Sms._ID), threadId = c.long(Telephony.Sms.THREAD_ID), address = address,
                 body = body, date = c.long(Telephony.Sms.DATE),
                 incoming = c.int(Telephony.Sms.TYPE) == Telephony.Sms.MESSAGE_TYPE_INBOX,
                 status = MsgStatus.SENT,
-                result = MessageClassifier.classify(MessageClassifier.parseSender(address), body),
+                result = MessageClassifier.classify(sender, body),
             )
-        }.take(300)
+        }.take(300).map { m ->
+            val name = contactName(m.address)
+            SearchHit(m, name ?: m.address, if (name != null) contactPhoto(m.address) else null)
+        }
     }
 
     suspend fun searchContacts(q: String): List<ContactHit> = withContext(Dispatchers.IO) {

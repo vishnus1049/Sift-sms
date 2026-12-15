@@ -13,8 +13,8 @@ android {
         applicationId = "app.sift.sms"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.5.6"
+        versionCode = 16
+        versionName = "0.5.7"
     }
 
     signingConfigs {
