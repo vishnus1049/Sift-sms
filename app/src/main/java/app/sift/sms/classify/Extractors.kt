@@ -214,9 +214,10 @@ object Extractors {
         RegexOption.IGNORE_CASE,
     )
     private val MONEY_RX = Regex(MONEY, RegexOption.IGNORE_CASE)
-    private val DEBIT_RX = Regex("""\b(debited|spent|withdrawn|paid|sent|deducted|purchase|dr\.?|used)\b""", RegexOption.IGNORE_CASE)
-    private val CREDIT_RX = Regex("""\b(credited|received|deposited|refund(?:ed)?|cr\.?)\b""", RegexOption.IGNORE_CASE)
+    private val DEBIT_RX = Regex("""\b(debited|debit(?!\s*card)|spent|withdrawn|paid|sent|deducted|purchase|dr\.?|used)\b""", RegexOption.IGNORE_CASE)
+    private val CREDIT_RX = Regex("""\b(credited|credit(?!\s*card|\s*limit|\s*score|\s*points?)|received|deposited|refund(?:ed)?|cr\.?)\b""", RegexOption.IGNORE_CASE)
     private val MERCHANT_RX = listOf(
+        Regex("""\b(?:to|from)\s*:\s*(?:[A-Z0-9]{6,}\s*:\s*)?([A-Za-z][A-Za-z .]{1,30}?)(?=\s+(?:sug\s+)?bal|\s*[.,;]|\s+on\b|$)""", RegexOption.IGNORE_CASE),
         Regex(""";\s*([A-Za-z][A-Za-z0-9 &.'*-]{1,30}?)\s+credited""", RegexOption.IGNORE_CASE),
         Regex("""\bat\s+([A-Za-z0-9][A-Za-z0-9 &.'*_-]{1,30}?)(?=\s+on\b|\s+via\b|\s*[.,;]|\s+avl|\s+ref|$)""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:to|towards)\s+(?:VPA\s+)?([A-Za-z0-9][A-Za-z0-9 &.@'_-]{1,30}?)(?=\s+on\b|\s+via\b|\s+UPI|\s*[.,;(]|\s+ref|$)""", RegexOption.IGNORE_CASE),
@@ -228,7 +229,7 @@ object Extractors {
 
     /** "debited by 250.0", "credited with INR 500", "debited for Rs 2,340.00" */
     private val VERB_AMOUNT = Regex(
-        """\b(?:debited|credited|withdrawn|deducted|paid|received|spent)\s*(?:by|with|for|of)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)\b""",
+        """\b(?:debited|credited|debit|credit|withdrawn|deducted|paid|received|spent)\s*[:\-]?\s*(?:by|with|for|of)?\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d{1,2})?)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -300,6 +301,23 @@ object Extractors {
         val tail = TAIL.find(text)?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
         val amount = MONEY_RX.find(text)?.groupValues?.get(1)?.let(::money)
         return tail to amount
+    }
+
+    /** How the money moved: UPI, NEFT, IMPS, RTGS, ATM, Card, Net Banking, Cheque. */
+    fun paymentMode(text: String): String? {
+        val t = text.uppercase()
+        return when {
+            Regex("""\bUPI\b|VPA""").containsMatchIn(t) -> "UPI"
+            "NEFT" in t -> "NEFT"
+            "IMPS" in t -> "IMPS"
+            "RTGS" in t -> "RTGS"
+            Regex("""\bATM\b|CASH WITHDRAWAL""").containsMatchIn(t) -> "ATM"
+            Regex("""\bPOS\b|\bCARD\b""").containsMatchIn(t) -> "Card"
+            Regex("""NET\s*BANKING|NETBANKING|\bIB\b""").containsMatchIn(t) -> "Net Banking"
+            Regex("""\bCHEQUE\b|\bCHQ\b|\bCLG\b""").containsMatchIn(t) -> "Cheque"
+            Regex("""\bNACH\b|\bECS\b|AUTO\s*-?DEBIT|MANDATE""").containsMatchIn(t) -> "Auto-debit"
+            else -> null
+        }
     }
 
     fun pretty(d: LocalDate): String =

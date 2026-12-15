@@ -77,8 +77,8 @@ object MessageClassifier {
     private val NEGATED_KEYWORD = Regex("""(never|not|don'?t|nobody|no one)\b[^.]{0,20}(share|disclose|give)[^.]{0,15}$""", RegexOption.IGNORE_CASE)
 
     private val AMOUNT = Regex("""(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
-    private val DEBIT = Regex("""\b(debited|spent|withdrawn|paid|sent|deducted|purchase|dr\.?)\b""", RegexOption.IGNORE_CASE)
-    private val CREDIT = Regex("""\b(credited|received|deposited|refund(?:ed)?|cr\.?)\b""", RegexOption.IGNORE_CASE)
+    private val DEBIT = Regex("""\b(debited|debit(?!\s*card)|spent|withdrawn|paid|sent|deducted|purchase|dr\.?)\b""", RegexOption.IGNORE_CASE)
+    private val CREDIT = Regex("""\b(credited|credit(?!\s*card|\s*limit|\s*score|\s*points?)|received|deposited|refund(?:ed)?|cr\.?)\b""", RegexOption.IGNORE_CASE)
     private val TXN_CONTEXT = Regex("""\b(a/c|acct|account|card|upi|txn|transaction|neft|imps|rtgs|wallet|avl\.? bal|balance)\b""", RegexOption.IGNORE_CASE)
     private val BILL = Regex("""\b(due (?:date|on|by)|bill (?:of|for|amount|is|generated)|emi|payment due|min(?:imum)? (?:amt|amount) due|total (?:amt|amount) due|outstanding|recharge (?:due|expir)|expir(?:es|ing|y)|renew(?:al)?|statement)\b""", RegexOption.IGNORE_CASE)
     private val TRAVEL = Regex("""\b(pnr|flight|boarding|train no|trn|coach|berth|seat no|check-?in|departure|arrival|irctc|bus ticket|cab|ride)\b""", RegexOption.IGNORE_CASE)

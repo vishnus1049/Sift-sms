@@ -13,11 +13,17 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PersistableBundle
 import android.widget.RemoteViews
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import app.sift.sms.R
+import app.sift.sms.classify.Extractors
 import app.sift.sms.classify.MessageClassifier.Category
 import app.sift.sms.classify.MessageClassifier.Result
 import app.sift.sms.classify.MessageClassifier.Tab
@@ -108,6 +114,29 @@ object Notifier {
             @Suppress("MissingPermission")
             NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(context, threadId, address, title, body, result.otp, smsId, copied = false, hideOnLock = hideOtpOnLock))
             return
+        }
+        if (scam == null && tab != Tab.PERSONAL && result.category == Category.TRANSACTION) {
+            Extractors.transaction(body)?.let { t ->
+                val bank = Extractors.prettyHeader(title)
+                val amount = (if (t.debit) "− " else "+ ") + inr(t.amount)
+                val mode = Extractors.paymentMode(body)
+                val heading = SpannableStringBuilder().apply {
+                    append(amount, ForegroundColorSpan(if (t.debit) 0xFFE5533D.toInt() else 0xFF2E9E5B.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    mode?.let { append("  $it") }
+                }
+                val line = buildString {
+                    append(if (t.debit) "From " else "To ")
+                    append(bank)
+                    t.accountTail?.let { append(if (t.isCard) " card ••$it" else " ••$it") }
+                    t.merchant?.let { append(if (t.debit) " → $it" else " ← $it") }
+                    t.balance?.let { append(if (t.balanceIsLimit) " · Limit ${inr(it)}" else " · Bal ${inr(it)}") }
+                }
+                b.setContentTitle(heading)
+                b.setContentText(line)
+                b.setSubText(bank)
+                b.setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(heading).bigText("$line\n\n$body"))
+            }
         }
         if (scam != null) {
             b.setContentTitle("⚠ Possible scam · $title")
@@ -208,6 +237,9 @@ object Notifier {
             buildOtp(context, threadId, address, title, body, otp, smsId, copied = true, hideOnLock = context.sift.settings.current.hideOtpOnLock),
         )
     }
+
+    private fun inr(v: Double): String =
+        java.text.NumberFormat.getCurrencyInstance(java.util.Locale("en", "IN")).apply { maximumFractionDigits = 2; minimumFractionDigits = 0 }.format(v)
 
     fun showReminder(context: Context, r: Reminder, title: String, text: String) {
         if (!canNotify(context)) return

@@ -31,6 +31,23 @@ class FinanceExtractTest {
         assertEquals(8120.5, t.balance!!, 0.001)
     }
 
+    @Test fun southIndianNeft() {
+        val body = "A/c X5749 DEBIT:Rs.5500.00 NEFT TO:SIBLN26349325103:Vishnu Sug Bal:Rs.497.20 Block A/c?call 18004251809/SMS BLK<full A/c>to 9840777222-South Indian Bank"
+        val t = Extractors.transaction(body)!!
+        assertEquals(5500.0, t.amount, 0.001); assertTrue(t.debit)
+        assertEquals("5749", t.accountTail); assertEquals(497.2, t.balance!!, 0.001)
+        assertEquals("Vishnu", t.merchant)
+        assertEquals("NEFT", Extractors.paymentMode(body))
+        val r = MessageClassifier.classify(MessageClassifier.parseSender("JD-SIBSMS-S"), body)
+        assertEquals(MessageClassifier.Category.TRANSACTION, r.category)
+        assertEquals(MessageClassifier.Direction.DEBIT, r.money!!.direction)
+    }
+
+    @Test fun creditCardIsNotCredit() {
+        val t = Extractors.transaction("Rs.1,499.00 spent on your SBI Credit Card ending 4417 at FLIPKART on 02-12-26")!!
+        assertTrue(t.debit)
+    }
+
     @Test fun balanceOnly() {
         val b = Extractors.balanceOnly("Avl Bal in HDFC Bank A/c XX4417 as on 19-NOV-26 is INR 52,310.77. Never share your OTP or PIN.")!!
         assertEquals("4417", b.first); assertEquals(52310.77, b.second, 0.001)
