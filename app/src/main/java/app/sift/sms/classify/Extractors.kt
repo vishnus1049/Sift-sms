@@ -270,7 +270,8 @@ object Extractors {
         // The transaction amount is never the one after "Avl Bal" / "Avbl Limit".
         val amountMatch = MONEY_RX.findAll(text).firstOrNull { !inBalance(it.range.first) }
         val fxMatch = FX_RX.findAll(text).firstOrNull { !inBalance(it.range.first) }
-        if (amountMatch == null && fxMatch == null) return null
+        val verbMatch = VERB_AMOUNT.findAll(text).firstOrNull { !inBalance(it.range.first) }
+        if (amountMatch == null && fxMatch == null && verbMatch == null) return null
         val debitAt = DEBIT_RX.find(text)?.range?.first
         val creditAt = CREDIT_RX.find(text)?.range?.first
         if (debitAt == null && creditAt == null) return null
@@ -282,8 +283,8 @@ object Extractors {
         val useFx = fxMatch != null && (amountMatch == null || fxMatch.range.first < amountMatch.range.first)
         val currency = if (useFx) fxMatch!!.groupValues[1].let { when (it) { "$" -> "USD"; "€" -> "EUR"; "£" -> "GBP"; else -> it } } else "INR"
         val amount = if (useFx) money(fxMatch!!.groupValues[2])?.takeIf { it > 0 } ?: return null
-        else VERB_AMOUNT.find(text)?.takeIf { !inBalance(it.range.first) }?.groupValues?.get(1)?.let(::money)?.takeIf { it > 0 }
-            ?: money(amountMatch!!.groupValues[1]) ?: return null
+        else verbMatch?.groupValues?.get(1)?.let(::money)?.takeIf { it > 0 }
+            ?: amountMatch?.groupValues?.get(1)?.let(::money) ?: return null
         val tailMatch = TAIL.find(text)
         val tail = tailMatch?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
         val isCard = tailMatch?.value?.contains("card", ignoreCase = true) == true ||
