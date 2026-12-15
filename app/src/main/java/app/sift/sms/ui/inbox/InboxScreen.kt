@@ -277,15 +277,20 @@ private fun OtpStrip(o: OtpItem, onCopy: () -> Unit, onOpen: () -> Unit) {
 
 @Composable
 private fun RemindersPage(vm: MainViewModel, openThread: (Long) -> Unit, openSettings: () -> Unit, openSpam: () -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val prefs by vm.prefs.collectAsStateWithLifecycle()
+    val pager = rememberPagerState { 2 }
+    val tabScope = rememberCoroutineScope()
+    val tab = pager.currentPage
     var adding by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Header("Reminders") { HeaderMenu(openSettings, openSpam, null) }
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                items(2) { i -> PillTab(listOf("All reminders", "History")[i], selected = tab == i, dot = false) { tab = i } }
+                items(2) { i -> PillTab(listOf("All reminders", "History")[i], selected = tab == i, dot = false) { tabScope.launch { pager.animateScrollToPage(i) } } }
             }
-            UpcomingList(vm, openThread, history = tab == 1)
+            HorizontalPager(pager, userScrollEnabled = prefs.swipeMode == "TABS", modifier = Modifier.fillMaxSize(), key = { it }) { page ->
+                UpcomingList(vm, openThread, history = page == 1)
+            }
         }
         if (tab == 0) FloatingActionButton(
             onClick = { adding = true }, shape = CircleShape,
@@ -390,6 +395,10 @@ private fun MessagesPage(
                 onDelete = { deleteIds = selected; confirmDelete = true },
                 onPin = { vm.pinMany(selected, !selectedConvs.all { it.pinned }); selected = emptySet() },
                 pinLabel = if (selectedConvs.isNotEmpty() && selectedConvs.all { it.pinned }) "Unpin" else "Pin to top",
+                currentTab = when (MsgTab.entries[pager.currentPage]) {
+                    MsgTab.PERSONAL -> InboxTab.PERSONAL; MsgTab.TRANSACTIONS -> InboxTab.TRANSACTIONS
+                    MsgTab.PROMOTIONS -> InboxTab.PROMOTIONS; else -> null
+                },
                 onMove = { moveIds = selected },
             )
         } else Header("Messages") {
@@ -594,6 +603,7 @@ private fun CardBillsHeader(vm: MainViewModel, openThread: (Long) -> Unit) {
 private fun SelectionBar(
     count: Int, onClose: () -> Unit, onRead: () -> Unit, onArchive: () -> Unit, onBlock: () -> Unit,
     onDelete: () -> Unit, onPin: () -> Unit, pinLabel: String, onMove: (InboxTab) -> Unit,
+    currentTab: InboxTab? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -610,7 +620,7 @@ private fun SelectionBar(
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
                     DropdownMenuItem(text = { Text(pinLabel) }, onClick = { menu = false; onPin() })
-                    InboxTab.entries.forEach { t ->
+                    InboxTab.entries.filter { it != currentTab }.forEach { t ->
                         DropdownMenuItem(
                             text = { Text("Always show in ${t.name.lowercase().replaceFirstChar { it.uppercase() }}") },
                             onClick = { menu = false; onMove(t) },
@@ -631,9 +641,9 @@ private fun PillTab(label: String, selected: Boolean, dot: Boolean, onClick: () 
             onClick = onClick,
             shape = CircleShape,
             color = if (selected) scheme.primary else Color.Transparent,
-            modifier = Modifier
-                .height(38.dp)
-                .then(if (selected) Modifier else Modifier.border(1.dp, scheme.outline, CircleShape)),
+            // Outline drawn by the Surface itself, so outlined and filled pills are the same 38 dp.
+            border = if (selected) null else androidx.compose.foundation.BorderStroke(1.dp, scheme.outline),
+            modifier = Modifier.height(38.dp),
         ) {
             Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                 Text(
@@ -1053,7 +1063,12 @@ private val FIN_TABS = listOf("Overview", "Transactions", "Accounts", "Bills")
 private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: MainViewModel, openAccount: (String) -> Unit) {
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val pager = rememberPagerState { FIN_TABS.size }
+    val tabScope = rememberCoroutineScope()
+    val tab = pager.currentPage
+    val goTo: (Int) -> Unit = { i -> tabScope.launch { pager.animateScrollToPage(i) } }
+    val finTabsRow = rememberLazyListState()
+    LaunchedEffect(pager.currentPage) { finTabsRow.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0)) }
     var filter by rememberSaveable { mutableIntStateOf(0) } // 0 all, 1 spent, 2 received
     var catFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -1065,16 +1080,19 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
 
     Column(Modifier.fillMaxSize()) {
         LazyRow(
+            state = finTabsRow,
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.padding(bottom = 8.dp),
         ) {
             items(FIN_TABS.size) { i ->
-                PillTab(FIN_TABS[i], selected = tab == i, dot = i == 3 && (dueCards > 0 || (bills + autopays).any { Reminders.daysUntil(it.dueEpochDay ?: 0) in 0..3 })) { tab = i }
+                PillTab(FIN_TABS[i], selected = tab == i, dot = i == 3 && (dueCards > 0 || (bills + autopays).any { Reminders.daysUntil(it.dueEpochDay ?: 0) in 0..3 })) { goTo(i) }
             }
         }
-        when (tab) {
-            0 -> FinanceOverviewTab(f, openTxn, onCategory = { c -> catFilter = c; filter = 1; tab = 1 }, onSeeAll = { tab = 1 })
+        // Swipe between Overview / Transactions / Accounts / Bills (Settings → Change tabs on swipe).
+        HorizontalPager(pager, userScrollEnabled = prefs.swipeMode == "TABS", modifier = Modifier.fillMaxSize(), key = { it }) { page ->
+        when (page) {
+            0 -> FinanceOverviewTab(f, openTxn, onCategory = { c -> catFilter = c; filter = 1; goTo(1) }, onSeeAll = { goTo(1) })
             1 -> FinanceTxnTab(f, filter, { filter = it }, catFilter, { catFilter = it }, query, { query = it }, openTxn)
             2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
                 if (f.accounts.isEmpty()) item { EmptyState(Art.FINANCE, "No accounts yet", "Bank, card and UPI SMS will add your accounts here.") }
@@ -1124,6 +1142,7 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
                     itemsIndexed(bills, key = { _, r -> "b" + r.smsId }) { i, r -> ReminderRow(r, i, bills.size, vm, openThread) }
                 }
             }
+        }
         }
     }
 }

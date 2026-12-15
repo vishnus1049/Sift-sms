@@ -377,7 +377,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             item { SectionHeader("Navigation") }
             item {
                 FlatRow(
-                    Icons.Outlined.SwapHoriz, "Change tabs on swipe", "Turn off to use swipe actions on chats",
+                    Icons.Outlined.SwapHoriz, "Change tabs on swipe", "Swipe between tabs in Messages, Finance and Reminders. Turn off to use swipe actions on chats",
                     checked = p.swipeMode == "TABS",
                     onClick = { vm.updatePrefs { it.copy(swipeMode = if (it.swipeMode == "TABS") "ACTIONS" else "TABS") } },
                 )

@@ -736,6 +736,19 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         runCatching { cr.delete(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id), null, null) }
     }
 
+    /** Moves several SMS to the bin as one batch (MMS are deleted permanently). Returns the batch id for Undo. */
+    suspend fun deleteMessages(ids: Collection<Long>): String? = withContext(Dispatchers.IO) {
+        ids.filter { it < 0 }.forEach { deleteMessage(it, toBin = false) }
+        val sms = ids.filter { it > 0 }
+        if (sms.isEmpty()) return@withContext null
+        val batch = "m-" + java.util.UUID.randomUUID()
+        sms.chunked(500).forEach { chunk ->
+            moveToBin("${Telephony.Sms._ID} IN (${chunk.joinToString(",")})", emptyArray(), batch, wholeChat = false)
+        }
+        sms.forEach { id -> runCatching { cr.delete(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id), null, null) } }
+        batch
+    }
+
     private suspend fun moveToBin(where: String, args: Array<String>, batch: String, wholeChat: Boolean) {
         val starred = db.meta().starredIdsOnce().toSet()
         val now = System.currentTimeMillis()

@@ -411,6 +411,21 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
 
     fun deleteThread() = viewModelScope.launch { repo.deleteThread(threadId) }
 
+    /** Deletes the selected messages to the Bin; [onDone] gets the batch id for Undo. */
+    fun deleteMany(ids: Collection<Long>, onDone: (String?) -> Unit) = viewModelScope.launch {
+        val batch = repo.deleteMessages(ids); load(); onDone(batch)
+    }
+
+    fun undoDelete(batch: String) = viewModelScope.launch { repo.restoreFromBin(listOf(batch)); load() }
+
+    /** Stars all of [msgs], or unstars them all if every one is already starred. */
+    fun starMany(msgs: List<Message>, star: Boolean) = viewModelScope.launch {
+        msgs.forEach { m ->
+            if (!star) dao.unstar(m.id)
+            else if (m.id !in starredIds.value) dao.star(StarredMessage(m.id, threadId, _address.value, m.body, m.date))
+        }
+    }
+
     fun toggleStar(m: Message) = viewModelScope.launch {
         if (m.id in starredIds.value) dao.unstar(m.id)
         else dao.star(StarredMessage(m.id, threadId, _address.value, m.body, m.date))

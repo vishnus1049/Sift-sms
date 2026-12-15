@@ -2,6 +2,17 @@
 
 package app.sift.sms.ui.conversation
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.filled.CheckCircle
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
+import androidx.activity.compose.BackHandler
 import app.sift.sms.data.PendingFocus
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
@@ -126,9 +137,71 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
     val canReply = address.isNotBlank() && vm.sender.type == MessageClassifier.SenderType.PERSONAL
     val subId = vm.sims.getOrNull(simIndex)?.subId
     val reversed = messages.asReversed()
+    // Message selection (long-press): Copy / Star / Delete for one or many messages.
+    var selected by remember { mutableStateOf(setOf<Long>()) }
+    val selecting = selected.isNotEmpty()
+    val selMsgs = messages.filter { it.id in selected }
+    var details by remember { mutableStateOf<Message?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    BackHandler(enabled = selecting) { selected = emptySet() }
+    LaunchedEffect(messages) { // drop ids that no longer exist
+        if (selecting) selected = selected.filter { id -> messages.any { it.id == id } }.toSet()
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
+          if (selecting) {
+            val allStarred = selMsgs.isNotEmpty() && selMsgs.all { it.id in starred }
+            var selMenu by remember { mutableStateOf(false) }
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                navigationIcon = { IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Default.Close, "Clear selection") } },
+                title = { Text("${selected.size} selected") },
+                actions = {
+                    IconButton(onClick = {
+                        val text = selMsgs.sortedBy { it.date }.joinToString("\n\n") { it.body }
+                        Notifier.copyToClipboard(ctx, "Message", text)
+                        Toast.makeText(ctx, if (selMsgs.size == 1) "Copied" else "Copied ${selMsgs.size} messages", Toast.LENGTH_SHORT).show()
+                        selected = emptySet()
+                    }) { Icon(Icons.Default.ContentCopy, "Copy") }
+                    IconButton(onClick = {
+                        vm.starMany(selMsgs, star = !allStarred)
+                        Toast.makeText(ctx, if (allStarred) "Unstarred" else "Starred", Toast.LENGTH_SHORT).show()
+                        selected = emptySet()
+                    }) { Icon(if (allStarred) Icons.Default.Star else Icons.Outlined.StarBorder, if (allStarred) "Unstar" else "Star") }
+                    IconButton(onClick = {
+                        val ids = selected; val n = ids.size
+                        selected = emptySet()
+                        vm.deleteMany(ids) { batch ->
+                            scope.launch {
+                                val res = snackbar.showSnackbar(
+                                    if (n == 1) "Message moved to Bin" else "$n messages moved to Bin",
+                                    actionLabel = if (batch != null) "Undo" else null, duration = SnackbarDuration.Short,
+                                )
+                                if (res == SnackbarResult.ActionPerformed && batch != null) vm.undoDelete(batch)
+                            }
+                        }
+                    }) { Icon(Icons.Outlined.Delete, "Delete") }
+                    Box {
+                        IconButton(onClick = { selMenu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                        DropdownMenu(expanded = selMenu, onDismissRequest = { selMenu = false }, shape = RoundedCornerShape(16.dp)) {
+                            DropdownMenuItem(text = { Text("Select all") }, onClick = { selMenu = false; selected = messages.map { it.id }.toSet() })
+                            DropdownMenuItem(text = { Text("Share") }, onClick = {
+                                selMenu = false
+                                val text = selMsgs.sortedBy { it.date }.joinToString("\n\n") { it.body }
+                                ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share"))
+                                selected = emptySet()
+                            })
+                            if (selMsgs.size == 1) DropdownMenuItem(text = { Text("Message details") }, onClick = {
+                                selMenu = false; details = selMsgs.first(); selected = emptySet()
+                            })
+                        }
+                    }
+                },
+            )
+          } else {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
@@ -169,6 +242,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                     }
                 },
             )
+          }
         },
         bottomBar = {
             if (canReply) Column {
@@ -249,11 +323,34 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                 )
                 Column(Modifier.clip(RoundedCornerShape(26.dp)).background(flash)) {
                     if (older == null || dayOf(older.date) != day) DaySeparator(m.date)
-                    Bubble(m, joinOlder, joinNewer, isStarred = m.id in starred, vm = vm, onRetry = { vm.retry(m, subId) })
+                    Bubble(
+                        m, joinOlder, joinNewer, isStarred = m.id in starred, vm = vm, onRetry = { vm.retry(m, subId) },
+                        isSelected = m.id in selected, selecting = selecting,
+                        onToggle = { selected = if (m.id in selected) selected - m.id else selected + m.id },
+                    )
                 }
             }
         }
         }
+    }
+
+    details?.let { m ->
+        val fmt = java.text.SimpleDateFormat("d MMM yyyy, hh:mm a", java.util.Locale.ENGLISH)
+        AlertDialog(
+            onDismissRequest = { details = null },
+            confirmButton = { TextButton(onClick = { details = null }) { Text("Close") } },
+            title = { Text("Message details") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text((if (m.incoming) "From: " else "To: ") + address)
+                    Text((if (m.incoming) "Received: " else "Sent: ") + fmt.format(java.util.Date(m.date)))
+                    vm.simName(m.subId)?.let { Text("SIM: $it") }
+                    Text("Type: " + if (m.isMms) "MMS" else "SMS")
+                    if (!m.incoming) Text("Status: " + m.status.name.lowercase().replaceFirstChar { it.uppercase() })
+                    Text("Characters: ${m.body.length}")
+                }
+            },
+        )
     }
 
     if (scheduleDialog) ScheduleDialog(
@@ -415,9 +512,11 @@ private fun Composer(
 }
 
 @Composable
-private fun Bubble(m: Message, joinOlder: Boolean, joinNewer: Boolean, isStarred: Boolean, vm: ThreadViewModel, onRetry: () -> Unit) {
+private fun Bubble(
+    m: Message, joinOlder: Boolean, joinNewer: Boolean, isStarred: Boolean, vm: ThreadViewModel, onRetry: () -> Unit,
+    isSelected: Boolean, selecting: Boolean, onToggle: () -> Unit,
+) {
     val ctx = LocalContext.current
-    var menu by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val bg = if (m.incoming) scheme.surfaceContainerHigh else scheme.primary
     val fg = if (m.incoming) scheme.onSurface else scheme.onPrimary
@@ -429,14 +528,20 @@ private fun Bubble(m: Message, joinOlder: Boolean, joinNewer: Boolean, isStarred
         topStart = big, topEnd = if (joinOlder) small else big, bottomEnd = if (joinNewer) small else big, bottomStart = big,
     )
     Column(
-        Modifier.fillMaxWidth().padding(top = if (joinOlder) 2.dp else 8.dp),
+        Modifier.fillMaxWidth()
+            .background(if (isSelected) scheme.primary.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(18.dp))
+            .combinedClickable(enabled = selecting, onClick = onToggle)
+            .padding(top = if (joinOlder) 2.dp else 8.dp),
         horizontalAlignment = if (m.incoming) Alignment.Start else Alignment.End,
     ) {
         Box {
             Surface(shape = shape, color = bg, modifier = Modifier.widthIn(max = 310.dp)) {
                 Column(
                     Modifier
-                        .combinedClickable(onClick = { if (m.status == MsgStatus.FAILED) onRetry() }, onLongClick = { menu = true })
+                        .combinedClickable(
+                            onClick = { if (selecting) onToggle() else if (m.status == MsgStatus.FAILED) onRetry() },
+                            onLongClick = onToggle,
+                        )
                         .padding(horizontal = 16.dp, vertical = 11.dp),
                 ) {
                     if (m.incoming) RichCard(m)
@@ -464,11 +569,12 @@ private fun Bubble(m: Message, joinOlder: Boolean, joinNewer: Boolean, isStarred
                     }
                 }
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
-                DropdownMenuItem(text = { Text("Copy text") }, onClick = { menu = false; Notifier.copyToClipboard(ctx, "Message", m.body) })
-                DropdownMenuItem(text = { Text(if (isStarred) "Unstar" else "Star") }, onClick = { menu = false; vm.toggleStar(m) })
-                DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; vm.delete(m) })
-            }
+            if (isSelected) Icon(
+                Icons.Default.CheckCircle, null,
+                Modifier.align(if (m.incoming) Alignment.TopEnd else Alignment.TopStart).offset(x = if (m.incoming) 8.dp else (-8).dp, y = (-6).dp)
+                    .size(22.dp).background(scheme.surface, CircleShape),
+                tint = scheme.primary,
+            )
         }
         m.result.otp?.let { otp ->
             AssistChip(
