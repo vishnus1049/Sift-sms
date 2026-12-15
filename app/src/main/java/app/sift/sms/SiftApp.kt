@@ -2,6 +2,7 @@ package app.sift.sms
 
 import android.app.Application
 import android.content.Context
+import app.sift.sms.data.DriveBackup
 import app.sift.sms.data.LocalDb
 import app.sift.sms.data.Settings
 import app.sift.sms.data.SmsRepository
@@ -21,6 +22,7 @@ class SiftApp : Application() {
         repo = SmsRepository(this, db)
         Notifier.createChannels(this)
         OtpCleanupWorker.schedule(this, settings.current.otpAutoDelete)
+        DriveBackup.load(this)
     }
 }
 

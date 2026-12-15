@@ -1,6 +1,8 @@
 package app.sift.sms.ui
 
 import android.app.Application
+import app.sift.sms.data.DriveBackup
+import com.google.android.gms.auth.api.identity.Identity
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
@@ -151,6 +153,74 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .getOrElse { "Failed: ${it.message ?: it.javaClass.simpleName}" }
             _backup.value = BackupState(result = msg)
         }
+    }
+
+    // ---- Google Drive backup
+
+    val drive = DriveBackup.state
+    /** Set when Google needs the user to pick an account / approve; the UI launches it. */
+    private val _driveConsent = MutableStateFlow<android.app.PendingIntent?>(null)
+    val driveConsent: StateFlow<android.app.PendingIntent?> = _driveConsent.asStateFlow()
+    private var pendingDrive: (suspend (String) -> Unit)? = null
+
+    /** Runs [action] with a Drive token, asking the user first if needed. */
+    private fun withDrive(action: suspend (String) -> Unit) = viewModelScope.launch {
+        val r = runCatching { DriveBackup.authorize(getApplication()) }.getOrElse {
+            _backup.value = BackupState(result = "Couldn't reach Google: ${it.message ?: it.javaClass.simpleName}"); return@launch
+        }
+        val token = r.accessToken
+        if (r.hasResolution() || token == null) { pendingDrive = action; _driveConsent.value = r.pendingIntent }
+        else action(token)
+    }
+
+    fun onDriveConsent(data: android.content.Intent?) {
+        _driveConsent.value = null
+        val action = pendingDrive.also { pendingDrive = null } ?: return
+        val token = runCatching {
+            Identity.getAuthorizationClient(getApplication<Application>()).getAuthorizationResultFromIntent(data).accessToken
+        }.getOrNull()
+        if (token == null) { _backup.value = BackupState(result = "Google Drive access wasn't granted"); return }
+        viewModelScope.launch { action(token) }
+    }
+
+    fun driveConnect() = withDrive { token -> connectWith(token) }
+
+    private suspend fun connectWith(token: String) {
+        val ctx = getApplication<Application>()
+        val email = DriveBackup.email(token)
+        val last = runCatching { DriveBackup.list(token).firstOrNull() }.getOrNull()
+        DriveBackup.update(ctx) {
+            it.copy(connected = true, email = email, lastBackup = last?.modified ?: 0, lastSize = last?.size ?: 0, lastError = null)
+        }
+        DriveBackup.schedule(ctx)
+        _backup.value = BackupState(result = if (last != null) "Connected. A backup from this account is available to restore." else "Connected to Google Drive")
+    }
+
+    fun driveBackup() = withDrive { token ->
+        if (!DriveBackup.load(getApplication()).connected) connectWith(token)
+        runBackup("Backing up to Google Drive") { _ ->
+            val (r, remote) = DriveBackup.backup(getApplication(), token) { p -> _backup.value = _backup.value.copy(done = p.done, total = p.total) }
+            DriveBackup.update(getApplication()) { it.copy(lastBackup = remote.modified, lastSize = remote.size, lastError = null) }
+            "Backed up ${r.sms} SMS and ${r.mms} MMS to Google Drive"
+        }
+    }
+
+    fun driveRestore() = withDrive { token ->
+        runBackup("Restoring from Google Drive") { _ ->
+            val r = DriveBackup.restore(getApplication(), token) { p -> _backup.value = _backup.value.copy(done = p.done, total = p.total) }
+            refresh()
+            "Restored ${r.sms} SMS and ${r.mms} MMS" + if (r.skipped > 0) " · ${r.skipped} already here, skipped" else ""
+        }
+    }
+
+    fun driveDisconnect() = viewModelScope.launch {
+        DriveBackup.disconnect(getApplication())
+        _backup.value = BackupState(result = "Google Drive disconnected")
+    }
+
+    fun driveSet(block: (DriveBackup.State) -> DriveBackup.State) {
+        DriveBackup.update(getApplication(), block)
+        DriveBackup.schedule(getApplication())
     }
 
     fun setReminderDone(smsId: Long, done: Boolean) = viewModelScope.launch {

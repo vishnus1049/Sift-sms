@@ -10,6 +10,15 @@ import android.provider.Telephony
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AddToDrive
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import app.sift.sms.data.DriveBackup
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -148,6 +157,49 @@ private fun FlatRow(
 }
 
 @Composable
+private fun DriveCard(drive: DriveBackup.State, busy: Boolean, onConnect: () -> Unit, onBackup: () -> Unit, onRestore: () -> Unit) {
+    val fmt = remember { SimpleDateFormat("d MMM yyyy, h:mm a", Locale.ENGLISH) }
+    Column(Modifier.padding(start = 72.dp, end = 22.dp, top = 8.dp, bottom = 14.dp)) {
+        if (drive.connected) {
+            Text(
+                if (drive.lastBackup > 0) "Last backup:  ${fmt.format(Date(drive.lastBackup))}" else "No backup yet",
+                fontSize = 17.sp,
+            )
+            if (drive.lastSize > 0) Text("Size:  ${formatSize(drive.lastSize)}", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text("Back up to Google Drive", fontSize = 17.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Your SMS & MMS are saved in a private Sift folder in your Google Drive that only Sift can see. " +
+                "If you lose your phone or switch to a new one, restore them after installing Sift.",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        drive.lastError?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (drive.connected) {
+                Button(onClick = onBackup, enabled = !busy) { Text("Backup") }
+                OutlinedButton(onClick = onRestore, enabled = !busy && drive.lastBackup > 0) { Text("Restore") }
+            } else {
+                Button(onClick = onConnect, enabled = !busy) {
+                    Icon(Icons.Outlined.AddToDrive, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Connect Google Drive")
+                }
+            }
+        }
+    }
+}
+
+private fun formatSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024 -> String.format(Locale.ENGLISH, "%.1f MB", bytes / (1024.0 * 1024))
+    bytes >= 1024 -> "${bytes / 1024} KB"
+    else -> "$bytes B"
+}
+
+@Composable
 private fun ChoiceDialog(title: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -207,6 +259,15 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/xml")) { uri -> uri?.let { vm.exportBackup(it) } }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
+    val drive by vm.drive.collectAsStateWithLifecycle()
+    val consent by vm.driveConsent.collectAsStateWithLifecycle()
+    val consentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r -> vm.onDriveConsent(r.data) }
+    LaunchedEffect(consent) {
+        consent?.let { pi ->
+            runCatching { consentLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build()) }
+                .onFailure { vm.onDriveConsent(null) }
+        }
+    }
 
     LargeScaffold("Settings", onBack) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
@@ -306,14 +367,27 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
 
             item { SectionHeader("Backup & restore") }
+            item { DriveCard(drive, busy = backup.running, onConnect = vm::driveConnect, onBackup = vm::driveBackup, onRestore = { dialog = "driveRestore" }) }
+            if (drive.connected) {
+                item {
+                    FlatRow(Icons.Outlined.AccountCircle, "Google Drive account", drive.email ?: "Connected", onClick = { dialog = "driveDisconnect" })
+                }
+                item {
+                    FlatRow(Icons.Outlined.Schedule, "Auto backup", DriveBackup.FREQUENCIES[drive.frequency] ?: "Off", onClick = { dialog = "driveFreq" })
+                }
+                if (drive.frequency != "OFF") item {
+                    FlatRow(Icons.Outlined.Wifi, "Back up over Wi-Fi only", "Don't use mobile data for auto backup", checked = drive.wifiOnly,
+                        onClick = { vm.driveSet { it.copy(wifiOnly = !it.wifiOnly) } })
+                }
+            }
             item {
-                FlatRow(Icons.Outlined.CloudUpload, "Back up messages", "Save all SMS & MMS to a file (Drive, phone, USB)", onClick = {
+                FlatRow(Icons.Outlined.Description, "Back up to a file", "Save all SMS & MMS as an XML file on this phone or USB", onClick = {
                     runCatching { exportLauncher.launch("sift-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date()) + ".xml") }
                         .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
                 })
             }
             item {
-                FlatRow(Icons.Outlined.CloudDownload, "Restore from file", "Sift or “SMS Backup & Restore” files; duplicates are skipped",
+                FlatRow(Icons.Outlined.CloudDownload, "Restore from a file", "Sift or “SMS Backup & Restore” files; duplicates are skipped",
                     onClick = {
                         runCatching { importLauncher.launch(arrayOf("text/xml", "application/xml", "*/*")) }
                             .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
@@ -331,7 +405,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
 
             item { SectionHeader("About") }
-            item { FlatRow(Icons.Outlined.Lock, "Privacy", "No internet permission. Messages never leave your phone.") }
+            item { FlatRow(Icons.Outlined.Lock, "Privacy", "Messages stay on your phone. Internet is used only for Google Drive backup, if you turn it on.") }
             item { FlatRow(Icons.Outlined.Info, "Version", value = version) }
             item { FlatRow(Icons.Outlined.CheckCircle, "Open source licences", "Android Jetpack, Material Components (Apache 2.0)") }
         }
@@ -368,6 +442,24 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             title = { Text("App icon") },
             text = { IconPicker() },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Done") } },
+        )
+        "driveFreq" -> ChoiceDialog(
+            "Auto backup", DriveBackup.FREQUENCIES.entries.map { it.key to it.value },
+            drive.frequency, { k -> vm.driveSet { it.copy(frequency = k) } }, { dialog = null },
+        )
+        "driveRestore" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Restore from Google Drive?") },
+            text = { Text("Messages from your latest Drive backup will be added. Messages already on this phone are kept, and duplicates are skipped.") },
+            confirmButton = { TextButton(onClick = { dialog = null; vm.driveRestore() }) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } },
+        )
+        "driveDisconnect" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Disconnect Google Drive?") },
+            text = { Text("Auto backup stops. Your existing backup stays in Google Drive and can be restored after you connect again.") },
+            confirmButton = { TextButton(onClick = { dialog = null; vm.driveDisconnect() }) { Text("Disconnect") } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } },
         )
         "replies" -> QuickRepliesDialog(p.quickReplyList, onSave = { list -> vm.updatePrefs { it.copy(quickReplyList = list) } }, onDismiss = { dialog = null })
     }
