@@ -57,6 +57,12 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.clickable
+import app.sift.sms.work.Scheduler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -103,7 +109,11 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
     val photo by vm.photo.collectAsStateWithLifecycle()
     val address by vm.address.collectAsStateWithLifecycle()
     val starred by vm.starredIds.collectAsStateWithLifecycle()
-    var draft by rememberSaveable { mutableStateOf(initialDraft.orEmpty()) }
+    var draft by rememberSaveable { mutableStateOf(initialDraft?.takeIf { it.isNotEmpty() } ?: vm.savedDraft) }
+    val muted by vm.muted.collectAsStateWithLifecycle()
+    val isMuted = vm.threadId in muted
+    val scheduled by vm.scheduled.collectAsStateWithLifecycle()
+    var scheduleDialog by remember { mutableStateOf(false) }
     var simIndex by rememberSaveable { mutableIntStateOf(vm.defaultSimIndex) }
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
@@ -121,7 +131,13 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                         Avatar(title.ifBlank { "#" }, size = 40, photo = photo)
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                                if (isMuted) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.Outlined.NotificationsOff, "Muted", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                             if (title != address && address.isNotBlank()) Text(address, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -133,6 +149,10 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                            DropdownMenuItem(text = { Text(if (isMuted) "Unmute notifications" else "Mute notifications") }, onClick = {
+                                menu = false; vm.setMuted(!isMuted)
+                                Toast.makeText(ctx, if (isMuted) "Notifications on" else "Muted. Messages still arrive, silently.", Toast.LENGTH_SHORT).show()
+                            })
                             DropdownMenuItem(text = { Text("Block sender") }, onClick = {
                                 menu = false; vm.block(); Toast.makeText(ctx, "Blocked", Toast.LENGTH_SHORT).show(); onBack()
                             })
@@ -145,13 +165,19 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
             )
         },
         bottomBar = {
-            if (canReply) {
+            if (canReply) Column {
+                scheduled.forEach { sc ->
+                    ScheduledRow(sc.body, sc.sendAt, onSendNow = { vm.sendScheduledNow(sc.id) }, onCancel = {
+                        vm.cancelScheduled(sc.id); Toast.makeText(ctx, "Scheduled message cancelled", Toast.LENGTH_SHORT).show()
+                    })
+                }
                 Composer(
-                    draft = draft, onDraft = { draft = it },
+                    draft = draft, onDraft = { draft = it; vm.saveDraft(it) },
+                    onSchedule = { scheduleDialog = true },
                     quickReplies = if (prefs.quickReplies && draft.isEmpty()) prefs.quickReplyList else emptyList(),
                     simLabel = if (vm.sims.size > 1) vm.sims[simIndex].label else null,
                     onSwitchSim = { simIndex = (simIndex + 1) % vm.sims.size.coerceAtLeast(1) },
-                    onSend = { vm.send(draft, subId); draft = "" },
+                    onSend = { vm.send(draft, subId); draft = ""; vm.saveDraft("") },
                 )
             } else if (address.isNotBlank()) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -204,6 +230,91 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
         }
         }
     }
+
+    if (scheduleDialog) ScheduleDialog(
+        onPick = { at ->
+            vm.schedule(draft, at, subId); draft = ""; vm.saveDraft("")
+            Toast.makeText(ctx, "Scheduled for ${scheduleLabel(at)}", Toast.LENGTH_SHORT).show()
+        },
+        onDismiss = { scheduleDialog = false },
+    )
+}
+
+@Composable
+private fun ScheduledRow(body: String, at: Long, onSendNow: () -> Unit, onCancel: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp),
+    ) {
+        Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Schedule, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Scheduled · ${scheduleLabel(at)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(body, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            TextButton(onClick = onSendNow) { Text("Send now") }
+            IconButton(onClick = onCancel) { Icon(Icons.Default.Close, "Cancel scheduled message") }
+        }
+    }
+}
+
+private fun scheduleLabel(at: Long): String {
+    val t = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
+    val time = t.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH))
+    val today = LocalDate.now()
+    return when (t.toLocalDate()) {
+        today -> "Today, $time"
+        today.plusDays(1) -> "Tomorrow, $time"
+        else -> t.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM, h:mm a", java.util.Locale.ENGLISH))
+    }
+}
+
+/** Quick picks plus a full date & time picker. Calls [onPick] with epoch millis. */
+@Composable
+private fun ScheduleDialog(onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val now = java.time.LocalDateTime.now()
+    fun at(d: java.time.LocalDateTime) = d.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val tonight = now.toLocalDate().atTime(21, 0).let { if (it.isAfter(now.plusMinutes(5))) it else null }
+    val options = listOfNotNull(
+        "In 1 hour" to at(now.plusHours(1).withSecond(0).withNano(0)),
+        tonight?.let { "Tonight, 9:00 PM" to at(it) },
+        "Tomorrow, 9:00 AM" to at(now.toLocalDate().plusDays(1).atTime(9, 0)),
+    )
+    val exact = Scheduler.canBeExact(ctx)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Schedule message") },
+        text = {
+            Column {
+                options.forEach { (label, millis) ->
+                    Text(label, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(millis); onDismiss() }.padding(vertical = 14.dp, horizontal = 4.dp), fontSize = 16.sp)
+                }
+                Text(
+                    "Pick date & time",
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                        android.app.DatePickerDialog(ctx, { _, y, m, d ->
+                            android.app.TimePickerDialog(ctx, { _, h, min ->
+                                val picked = java.time.LocalDateTime.of(y, m + 1, d, h, min)
+                                if (picked.isAfter(java.time.LocalDateTime.now())) { onPick(at(picked)); onDismiss() }
+                                else Toast.makeText(ctx, "Pick a time in the future", Toast.LENGTH_SHORT).show()
+                            }, now.hour, now.minute, android.text.format.DateFormat.is24HourFormat(ctx)).show()
+                        }, now.year, now.monthValue - 1, now.dayOfMonth).apply { datePicker.minDate = System.currentTimeMillis() - 1000 }.show()
+                    }.padding(vertical = 14.dp, horizontal = 4.dp),
+                    fontSize = 16.sp, color = MaterialTheme.colorScheme.primary,
+                )
+                if (!exact && android.os.Build.VERSION.SDK_INT >= 31) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Android may send it a few minutes late. Allow alarms for Sift to send at the exact minute.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = {
+                        runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}"))) }
+                    }) { Text("Allow exact time") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 private fun dayOf(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -224,7 +335,7 @@ private fun DaySeparator(millis: Long) {
 
 @Composable
 private fun Composer(
-    draft: String, onDraft: (String) -> Unit, quickReplies: List<String>,
+    draft: String, onDraft: (String) -> Unit, onSchedule: () -> Unit, quickReplies: List<String>,
     simLabel: String?, onSwitchSim: () -> Unit, onSend: () -> Unit,
 ) {
     Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -235,10 +346,11 @@ private fun Composer(
                 }
             }
         }
-        if (draft.length > 60) {
+        if (draft.isNotEmpty()) {
+            // [messages, units used, units left in current part, encoding]; encoding 3 = Unicode (Malayalam, emoji): 70 per SMS.
             val len = SmsMessage.calculateLength(draft, false)
             Text(
-                "${len[2]} characters left · ${len[0]} SMS",
+                "${len[2]} left · ${len[0]} SMS" + if (len[3] == 3) " · Unicode" else "",
                 Modifier.padding(start = 18.dp, bottom = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -258,6 +370,9 @@ private fun Composer(
                     }
                     TextField(
                         value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f),
+                        trailingIcon = if (draft.isNotBlank()) ({
+                            IconButton(onClick = onSchedule) { Icon(Icons.Outlined.Schedule, "Schedule message") }
+                        }) else null,
                         placeholder = { Text("Text message") }, maxLines = 6,
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,

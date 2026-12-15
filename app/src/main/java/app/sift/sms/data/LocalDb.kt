@@ -90,6 +90,17 @@ data class BinMessage(
 
 const val BIN_DAYS = 30
 
+/** An SMS the user scheduled to send later. */
+@Entity(tableName = "scheduled_sms")
+data class ScheduledSms(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val threadId: Long,
+    val address: String,
+    val body: String,
+    val subId: Int,
+    val sendAt: Long,
+)
+
 @Dao
 interface MetaDao {
     @Query("SELECT * FROM blocked_sender ORDER BY addedAt DESC")
@@ -188,11 +199,31 @@ interface MetaDao {
 
     @Query("DELETE FROM bin WHERE deletedAt < :before")
     suspend fun binPurge(before: Long): Int
+
+    // ---- scheduled SMS
+
+    @Insert
+    suspend fun schedule(s: ScheduledSms): Long
+
+    @Query("SELECT * FROM scheduled_sms WHERE id = :id")
+    suspend fun scheduled(id: Long): ScheduledSms?
+
+    @Query("SELECT * FROM scheduled_sms ORDER BY sendAt ASC")
+    suspend fun allScheduled(): List<ScheduledSms>
+
+    @Query("SELECT * FROM scheduled_sms WHERE threadId = :threadId ORDER BY sendAt ASC")
+    fun scheduledFor(threadId: Long): Flow<List<ScheduledSms>>
+
+    @Query("SELECT * FROM scheduled_sms ORDER BY sendAt ASC")
+    fun scheduledAll(): Flow<List<ScheduledSms>>
+
+    @Query("DELETE FROM scheduled_sms WHERE id = :id")
+    suspend fun unschedule(id: Long)
 }
 
 @Database(
-    entities = [BlockedSender::class, BlockedKeyword::class, StarredMessage::class, ThreadOverride::class, Reminder::class, BinMessage::class],
-    version = 3,
+    entities = [BlockedSender::class, BlockedKeyword::class, StarredMessage::class, ThreadOverride::class, Reminder::class, BinMessage::class, ScheduledSms::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class LocalDb : RoomDatabase() {
@@ -221,8 +252,17 @@ abstract class LocalDb : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `scheduled_sms` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `threadId` INTEGER NOT NULL, " +
+                        "`address` TEXT NOT NULL, `body` TEXT NOT NULL, `subId` INTEGER NOT NULL, `sendAt` INTEGER NOT NULL)",
+                )
+            }
+        }
+
         fun create(context: Context): LocalDb =
-            Room.databaseBuilder(context, LocalDb::class.java, "sift-meta.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+            Room.databaseBuilder(context, LocalDb::class.java, "sift-meta.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
     }
 }
 

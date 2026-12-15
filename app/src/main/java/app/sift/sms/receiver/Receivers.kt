@@ -1,5 +1,6 @@
 package app.sift.sms.receiver
 
+import app.sift.sms.data.ChatState
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -65,6 +66,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             if (otp != null && prefs.otpAutoCopy && scam == null) {
                 Handler(Looper.getMainLooper()).post { Notifier.copyToClipboard(context, "OTP", otp) }
             }
+            if (ChatState.isMuted(threadId)) return@runAsync // muted chat: stored, no notification
             Notifier.showIncoming(context, threadId, address, title, body, tab, result, prefs.silentPromotions, smsId, scam, prefs.hideOtpOnLock)
         }
     }

@@ -1,6 +1,9 @@
 package app.sift.sms.ui
 
 import android.app.Application
+import app.sift.sms.data.ChatState
+import app.sift.sms.data.ScheduledSms
+import app.sift.sms.work.Scheduler
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
@@ -329,7 +332,7 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
     }
 
     fun retry(m: Message, subId: Int?) = viewModelScope.launch {
-        repo.deleteMessage(m.id)
+        repo.deleteMessage(m.id, toBin = false) // the failed copy is replaced by the resend
         repo.send(_address.value, m.body, subId)
     }
 
@@ -343,6 +346,20 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
     }
 
     fun block() = viewModelScope.launch { dao.block(BlockedSender(normalizeAddress(_address.value))) }
+
+    val muted = ChatState.muted
+    fun setMuted(on: Boolean) = ChatState.setMuted(threadId, on)
+    val savedDraft: String get() = ChatState.draft(threadId)
+    fun saveDraft(text: String) = ChatState.setDraft(threadId, text)
+
+    val scheduled = dao.scheduledFor(threadId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    fun schedule(text: String, at: Long, subId: Int?) = viewModelScope.launch {
+        val to = _address.value
+        if (to.isBlank() || text.isBlank()) return@launch
+        Scheduler.add(getApplication(), ScheduledSms(threadId = threadId, address = to, body = text.trim(), subId = subId ?: -1, sendAt = at))
+    }
+    fun cancelScheduled(id: Long) = viewModelScope.launch { Scheduler.cancel(getApplication(), id) }
+    fun sendScheduledNow(id: Long) = viewModelScope.launch { Scheduler.sendNow(getApplication(), id) }
 
     override fun onCleared() { watcher.close() }
 }

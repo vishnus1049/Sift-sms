@@ -91,6 +91,11 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.sift.sms.data.ChatState
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -627,6 +632,9 @@ private fun SwipeRow(
 @Composable
 private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val unread = c.unread > 0
+    val drafts by ChatState.drafts.collectAsStateWithLifecycle()
+    val mutedSet by ChatState.muted.collectAsStateWithLifecycle()
+    val draft = drafts[c.threadId]
     Row(
         Modifier.fillMaxWidth()
             .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
@@ -651,6 +659,10 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
                     fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                if (c.threadId in mutedSet) {
+                    Icon(Icons.Outlined.NotificationsOff, "Muted", Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
                     formatTime(c.date), fontSize = 14.sp,
                     color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -658,7 +670,14 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
+                if (draft != null) Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)) { append("Draft: ") }
+                        append(draft.replace('\n', ' '))
+                    },
+                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                ) else Text(
                     c.snippet.replace('\n', ' '), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     fontSize = 16.sp,
                     color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,

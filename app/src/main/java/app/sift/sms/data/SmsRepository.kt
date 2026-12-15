@@ -509,8 +509,9 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
     }
 
     /** Moves one SMS to the bin (MMS, which have negative ids, are deleted permanently). */
-    suspend fun deleteMessage(id: Long) = withContext(Dispatchers.IO) {
-        if (id < 0) {
+    suspend fun deleteMessage(id: Long, toBin: Boolean = true) = withContext(Dispatchers.IO) {
+        if (id < 0 || !toBin) {
+            if (id > 0) { runCatching { cr.delete(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id), null, null) }; return@withContext }
             runCatching { cr.delete(ContentUris.withAppendedId(Telephony.Mms.CONTENT_URI, -id), null, null) }
             db.meta().unstar(id)
             return@withContext
