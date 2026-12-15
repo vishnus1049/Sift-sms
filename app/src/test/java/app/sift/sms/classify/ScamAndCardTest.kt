@@ -15,6 +15,9 @@ class ScamAndCardTest {
         assertTrue(risk("8123456789", "Dear consumer your electricity power will be disconnected tonight at 9.30pm. Please call 9933112233 immediately") != null)
         assertTrue(risk("7012345678", "Congratulations! You won Rs 25,00,000 in KBC lucky draw. Claim now bit.ly/kbc25") != null)
         assertTrue(risk("9000000001", "Part time job: earn Rs 3000 per day liking YouTube videos. WhatsApp wa.me/919000000001") != null)
+        assertTrue(risk("+919829908647", "Traffic Notice: your Vehicle KL07CV9267 has been fined INR 2,000 for jumping a red light View: https://t.ly/next-generationxtf") != null)
+        assertTrue(risk("9123456780", "Your e-challan of Rs 500 is pending. Pay now to avoid court action: parivahan-gov.xyz/pay") != null)
+        assertTrue(risk("8899001122", "Dear user your SBI YONO reward points worth Rs 7,250 expire today. Redeem now bit.ly/yono-pts") != null)
         assertTrue(risk("JD-HDFCBK-S", "Install our new app from hdfc-rewards.apk to redeem points") != null)
     }
 
@@ -22,6 +25,8 @@ class ScamAndCardTest {
         assertNull(risk("JD-HDFCBK-S", "Your HDFC Bank account will be blocked if KYC is not updated. Visit branch."))
         assertNull(risk("+919847012345", "Reached home, call you later"))
         assertNull(risk("+919847012345", "Check this out https://youtu.be/abc"))
+        assertNull(risk("+919847012345", "Parked the car KL07CV9267 near the gate, come down"))
+        assertNull(risk("VM-ECHALN-G", "Challan of Rs 500 issued for vehicle KL07CV9267. Pay at echallan.parivahan.gov.in"))
         assertNull(risk("+919876543210", "Your KYC is pending, update at http://x.xyz", contact = true))
     }
 

@@ -173,7 +173,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                     Column(Modifier.weight(1f)) {
                         Text("Possible scam", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
                         Text(
-                            "${scam.reason}. Don't click links, call back or share OTPs.",
+                            "${scam.reason}. Links are disabled. Don't call back or share OTPs.",
                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                     }
@@ -300,7 +300,7 @@ private fun Bubble(m: Message, joinOlder: Boolean, joinNewer: Boolean, isStarred
                 ) {
                     if (m.incoming) RichCard(m)
                     m.imageUris.forEach { MmsImage(it) }
-                    if (m.body.isNotEmpty()) Text(richText(m.body, if (m.incoming) scheme.primary else scheme.onPrimary), color = fg, style = MaterialTheme.typography.bodyLarge)
+                    if (m.body.isNotEmpty()) Text(richText(m.body, if (m.incoming) scheme.primary else scheme.onPrimary, links = m.scam == null), color = fg, style = MaterialTheme.typography.bodyLarge)
                     if (m.body.isEmpty() && m.imageUris.isEmpty() && m.isMms) Text("Media message", color = fg)
                 }
             }

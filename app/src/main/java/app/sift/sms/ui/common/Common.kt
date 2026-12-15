@@ -92,14 +92,19 @@ fun formatTime(millis: Long, full: Boolean = false): String {
 private val URL = Regex("""(https?://\S+|www\.\S+|\b[a-z0-9-]+\.(?:in|com|co|me|ly|io|app|org|net)/\S*)""", RegexOption.IGNORE_CASE)
 
 /** Message text with tappable links and optional search highlight. */
-fun richText(body: String, linkColor: Color, highlight: String? = null): AnnotatedString = buildAnnotatedString {
+fun richText(body: String, linkColor: Color, highlight: String? = null, links: Boolean = true): AnnotatedString = buildAnnotatedString {
     var i = 0
     for (m in URL.findAll(body)) {
         appendHighlighted(body.substring(i, m.range.first), highlight)
         val raw = m.value.trimEnd('.', ',', ')')
         val url = if (raw.startsWith("http", ignoreCase = true)) raw else "https://$raw"
-        withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)))) {
-            append(raw)
+        if (links) {
+            withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)))) {
+                append(raw)
+            }
+        } else {
+            // Suspicious message: show the link as plain, struck-through text so it can't be tapped by accident.
+            withStyle(SpanStyle(color = Color(0xFFE5533D), textDecoration = TextDecoration.LineThrough)) { append(raw) }
         }
         i = m.range.first + raw.length
     }
