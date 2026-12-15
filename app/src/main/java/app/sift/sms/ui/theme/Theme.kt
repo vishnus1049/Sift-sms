@@ -1,5 +1,8 @@
 package app.sift.sms.ui.theme
 
+import app.sift.sms.ui.common.LocalListDensity
+import app.sift.sms.ui.common.ListDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -128,5 +131,7 @@ fun SiftTheme(prefs: Prefs = Prefs(), content: @Composable () -> Unit) {
     val scheme = if (prefs.theme == "SYSTEM" && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
     } else scheme(if (prefs.theme == "SYSTEM") "MIDNIGHT" else prefs.theme, dark)
-    MaterialTheme(colorScheme = scheme, shapes = SiftShapes, typography = typography(), content = content)
+    MaterialTheme(colorScheme = scheme, shapes = SiftShapes, typography = typography()) {
+        CompositionLocalProvider(LocalListDensity provides ListDensity.of(prefs.density), content = content)
+    }
 }

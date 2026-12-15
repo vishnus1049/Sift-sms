@@ -2,6 +2,8 @@
 
 package app.sift.sms.ui.settings
 
+import app.sift.sms.ui.common.ListDensity
+import androidx.compose.material.icons.outlined.ViewAgenda
 import android.app.role.RoleManager
 import android.content.Intent
 import android.os.Build
@@ -234,6 +236,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     onClick = { dialog = "dark" },
                 )
             }
+            item {
+                FlatRow(Icons.Outlined.ViewAgenda, "Display density", "How many chats fit on the screen",
+                    value = ListDensity.of(p.density).label, onClick = { dialog = "density" })
+            }
             item { FlatRow(Icons.Outlined.Apps, "App icon", value = AppIcon.current(ctx).label, onClick = { dialog = "icon" }) }
 
             item { SectionHeader("Messages") }
@@ -389,6 +395,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             title = { Text("App icon") },
             text = { IconPicker() },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Done") } },
+        )
+        "density" -> ChoiceDialog(
+            "Display density",
+            listOf("COMPACT" to "Compact · most chats, no chips", "COZY" to "Cozy · a little tighter", "DEFAULT" to "Default · roomy"),
+            p.density, { k -> vm.updatePrefs { it.copy(density = k) } }, { dialog = null },
         )
         "promoClean" -> ChoiceDialog(
             "Clean up old promotions", PROMO_CLEAN.entries.map { it.key.toString() to it.value },

@@ -35,6 +35,10 @@ data class Prefs(
     val phoneBlock: Boolean = true,
     /** Move promotional SMS older than this many days to Bin; 0 = off. */
     val promoCleanDays: Int = 0,
+    /** Finance: show real balances instead of ***** . */
+    val showBalance: Boolean = false,
+    /** Chat list density: COMPACT, COZY or DEFAULT. */
+    val density: String = "DEFAULT",
 )
 
 class Settings(context: Context) {
@@ -63,6 +67,8 @@ class Settings(context: Context) {
         appLock = sp.getBoolean("appLock", false),
         phoneBlock = sp.getBoolean("phoneBlock", true),
         promoCleanDays = sp.getInt("promoCleanDays", 0),
+        showBalance = sp.getBoolean("showBalance", false),
+        density = sp.getString("density", "DEFAULT") ?: "DEFAULT",
     )
 
     fun update(block: (Prefs) -> Prefs) {
@@ -87,6 +93,8 @@ class Settings(context: Context) {
             .putBoolean("appLock", p.appLock)
             .putBoolean("phoneBlock", p.phoneBlock)
             .putInt("promoCleanDays", p.promoCleanDays)
+            .putBoolean("showBalance", p.showBalance)
+            .putString("density", p.density)
             .apply()
         _state.value = p
     }

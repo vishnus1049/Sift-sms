@@ -2,6 +2,13 @@
 
 package app.sift.sms.ui.inbox
 
+import androidx.compose.material3.Switch
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.VerifiedUser
+import app.sift.sms.ui.common.ListDensity
+import app.sift.sms.ui.common.LocalListDensity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
@@ -575,7 +582,7 @@ private fun ConversationList(
             } else {
                 ConversationRow(c, isSelected = c.threadId in selected, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) })
             }
-            HorizontalDivider(Modifier.padding(start = 88.dp, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(Modifier.padding(start = LocalListDensity.current.let { (20 + it.avatar + if (it == ListDensity.COMPACT) 12 else 16).dp }, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
@@ -640,19 +647,20 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
     val drafts by ChatState.drafts.collectAsStateWithLifecycle()
     val mutedSet by ChatState.muted.collectAsStateWithLifecycle()
     val draft = drafts[c.threadId]
+    val dn = LocalListDensity.current
     Row(
         Modifier.fillMaxWidth()
             .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
+            .padding(start = 20.dp, end = 20.dp, top = dn.rowPadding, bottom = dn.rowPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isSelected) {
-            Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(dn.avatar.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
             }
-        } else Avatar(c.sender.header ?: c.title, size = 52, photo = c.photo)
-        Spacer(Modifier.width(16.dp))
+        } else Avatar(c.sender.header ?: c.title, size = dn.avatar, photo = c.photo)
+        Spacer(Modifier.width(if (dn == ListDensity.COMPACT) 12.dp else 16.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (c.pinned) {
@@ -660,7 +668,7 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
                     Spacer(Modifier.width(4.dp))
                 }
                 Text(
-                    c.title, Modifier.weight(1f), fontSize = 18.sp,
+                    c.title, Modifier.weight(1f), fontSize = dn.title,
                     fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -669,22 +677,22 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
-                    formatTime(c.date), fontSize = 14.sp,
+                    formatTime(c.date), fontSize = dn.time,
                     color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(if (dn == ListDensity.COMPACT) 1.dp else 4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (draft != null) Text(
                     buildAnnotatedString {
                         withStyle(SpanStyle(color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)) { append("Draft: ") }
                         append(draft.replace('\n', ' '))
                     },
-                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
+                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = dn.body,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) else Text(
                     c.snippet.replace('\n', ' '), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontSize = 16.sp,
+                    fontSize = dn.body,
                     color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (unread) {
@@ -697,7 +705,7 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
             if (c.scam != null) {
                 Spacer(Modifier.height(6.dp))
                 ScamChip()
-            } else {
+            } else if (dn.showChips) {
                 val r = c.result
                 if (r.otp != null || r.money?.direction != null || r.category == app.sift.sms.classify.MessageClassifier.Category.BILL) {
                     Spacer(Modifier.height(6.dp))
@@ -888,6 +896,8 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
 
 @Composable
 private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: MainViewModel) {
+    val prefs by vm.prefs.collectAsStateWithLifecycle()
+    val showBalance = prefs.showBalance
     var filter by rememberSaveable { mutableIntStateOf(0) } // 0 all, 1 spent, 2 received
     var catFilter by rememberSaveable { mutableStateOf<String?>(null) }
     val txns = (when (filter) { 1 -> f.txns.filter { it.debit }; 2 -> f.txns.filter { !it.debit }; else -> f.txns })
@@ -949,12 +959,9 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
             }
         }
         if (f.accounts.isNotEmpty()) {
-            item { Text("Accounts & cards", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 10.dp)) }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(f.accounts, key = { it.key }) { a -> AccountCard(a) { openThread(a.threadId) } }
-                }
-            }
+            item { BalanceHeader(f, showBalance, onToggle = { vm.updatePrefs { p -> p.copy(showBalance = !p.showBalance) } }) }
+            items(f.accounts, key = { it.key }) { a -> AccountRow(a, showBalance) { openThread(a.threadId) } }
+            item { Spacer(Modifier.height(8.dp)) }
         }
         item {
             Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 22.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -971,6 +978,16 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
         }
         if (txns.isEmpty()) item { EmptyState(Art.FINANCE, "No transactions", "Bank and UPI SMS from the last 4 months show up here.", compact = true) }
         items(txns.take(300), key = { it.smsId }) { t -> TxnRow(t) { openThread(t.threadId) } }
+        item {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.VerifiedUser, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Worked out on this phone from your SMS. Sift has no internet access, so nothing is uploaded or shared.",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -1063,6 +1080,70 @@ private fun CardBillRow(card: app.sift.sms.data.CardBill, onOpen: () -> Unit, on
                 Text(if (card.paid) "Undo" else "Mark paid", fontSize = 13.sp)
             }
         }
+    }
+}
+
+@Composable
+private fun BalanceHeader(f: FinanceOverview, show: Boolean, onToggle: () -> Unit) {
+    val latest = f.accounts.mapNotNull { a -> a.balanceAt.takeIf { a.balance != null } }.maxOrNull()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Show balance", fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                Text("Balance from SMS, actual may vary", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = show, onCheckedChange = { onToggle() })
+        }
+        if (latest != null) Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val recent = System.currentTimeMillis() - latest < 2 * 86_400_000L
+            Icon(
+                if (recent) Icons.Default.CheckCircle else Icons.Default.Schedule, null, Modifier.size(18.dp),
+                tint = if (recent) Credit else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(if (recent) "Recently updated" else "Last update ${formatTime(latest)}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(Modifier.padding(top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AccountBalance, null, Modifier.size(22.dp))
+            Spacer(Modifier.width(12.dp))
+            Text("Accounts", style = MaterialTheme.typography.titleMedium)
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun AccountRow(a: Account, show: Boolean, onClick: () -> Unit) {
+    val fresh = a.balance != null && System.currentTimeMillis() - a.balanceAt < 86_400_000L
+    val day = java.text.SimpleDateFormat("dd MMM", Locale.ENGLISH)
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(8.dp)) {
+            if (fresh) Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.error, CircleShape))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                a.bank.uppercase() + (a.tail?.let { " XX$it" } ?: "") + if (a.isCard) " · CARD" else "",
+                fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                when {
+                    a.balance == null -> "Balance not in SMS · used ${formatTime(a.lastActivity)}"
+                    a.isLimit -> "Avl limit on ${day.format(java.util.Date(a.balanceAt))}"
+                    else -> "Avbl bal on ${day.format(java.util.Date(a.balanceAt))}"
+                },
+                fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        a.balance?.let { b ->
+            Text(
+                if (show) rupees(b) else "₹ •••••", fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                color = if (show) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
