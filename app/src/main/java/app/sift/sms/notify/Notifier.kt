@@ -144,7 +144,29 @@ object Notifier {
                 b.setContentTitle(heading)
                 b.setContentText(line)
                 b.setSubText(bank)
-                b.setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(heading).bigText("$line\n\n$body"))
+                // Samsung / Android 12+ drop colour spans in the standard title, so draw it ourselves.
+                val color = if (t.debit) 0xFFE5533D.toInt() else 0xFF2E9E5B.toInt()
+                val shortBank = bank.removeSuffix(" Bank")
+                val acct = shortBank + (t.accountTail?.let { " XX$it" } ?: "")
+                val who = t.merchant ?: (bank + (t.accountTail?.let { if (t.isCard) " Card XX$it" else " A/c XX$it" } ?: ""))
+                val amountText = (if (t.debit) "- " else "+ ") + inr(t.amount).replace("₹", "₹ ")
+                val sub = (if (t.debit) "From " else "To ") + acct +
+                    (mode?.let { " · $it" } ?: "") +
+                    (t.balance?.let { if (t.balanceIsLimit) " · Limit ${inr(it)}" else " · Bal ${inr(it)}" } ?: "")
+                fun views(expanded: Boolean) = RemoteViews(context.packageName, R.layout.notif_txn).apply {
+                    setTextViewText(R.id.tx_amount, amountText)
+                    setTextColor(R.id.tx_amount, color)
+                    setTextViewText(R.id.tx_title, if (t.debit || t.merchant != null) who else "$who 🎉")
+                    setTextViewText(R.id.tx_sub, sub)
+                    if (expanded) {
+                        setTextViewText(R.id.tx_body, body)
+                        setViewVisibility(R.id.tx_body, android.view.View.VISIBLE)
+                    }
+                }
+                b.setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                b.setCustomContentView(views(false))
+                b.setCustomHeadsUpContentView(views(false))
+                b.setCustomBigContentView(views(true))
             }
         }
         if (scam != null) {
