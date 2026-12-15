@@ -128,12 +128,17 @@ private val HighlightBg = Color(0xFFFFE53B)
 /** Plain text with every match of [q] on a yellow background (search results). */
 fun highlighted(text: String, q: String): AnnotatedString = buildAnnotatedString { appendHighlighted(text, q) }
 
-/** One-line excerpt that starts shortly before the first match, so the match is visible. */
-fun excerpt(body: String, q: String, before: Int = 22): String {
-    val flat = body.replace('\n', ' ')
+/**
+ * One-line excerpt that keeps the match near the start so it is never cut off on a narrow screen:
+ * at most [before] characters of lead-in, snapped forward to a word start when one is close.
+ */
+fun excerpt(body: String, q: String, before: Int = 10): String {
+    val flat = body.replace('\n', ' ').replace(Regex("\\s+"), " ")
     val i = flat.indexOf(q, ignoreCase = true)
     if (i <= before) return flat
-    val start = flat.lastIndexOf(' ', i - before).takeIf { it in (i - before - 12) until i }?.plus(1) ?: (i - before)
+    var start = i - before
+    val sp = flat.indexOf(' ', start)
+    if (sp in start until i) start = sp + 1
     return "…" + flat.substring(start)
 }
 
