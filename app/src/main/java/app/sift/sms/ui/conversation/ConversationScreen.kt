@@ -494,7 +494,8 @@ private fun RichCard(m: Message) {
         val sender = MessageClassifier.parseSender(m.address)
         if (m.isMms || sender.type != MessageClassifier.SenderType.BUSINESS) return@remember null
         if (m.result.category == Category.OTP) return@remember null
-        Extractors.delivery(m.body, sender.header)?.takeIf { m.result.category != Category.PROMOTION }?.let { d ->
+        val msgDay = Instant.ofEpochMilli(m.date).atZone(ZoneId.systemDefault()).toLocalDate()
+        Extractors.delivery(m.body, sender.header, msgDay)?.takeIf { m.result.category != Category.PROMOTION }?.let { d ->
             val head = (d.merchant ?: "Order") + " · " + d.status.label
             val sub = listOfNotNull(
                 d.item,
@@ -506,18 +507,18 @@ private fun RichCard(m: Message) {
         Extractors.dataUsed(m.body)?.let { pct ->
             return@remember Triple("DATA", "${Extractors.operatorOf(sender.header, m.body) ?: "Mobile"} data · $pct% used", if (pct >= 100) "Daily high-speed data is over" else "${100 - pct}% of today's data left")
         }
-        Extractors.recharge(m.body, sender.header)?.let { rc ->
+        Extractors.recharge(m.body, sender.header, msgDay)?.let { rc ->
             val head = "${rc.operator ?: "Mobile"} recharge" + (rc.amount?.let { " · ₹$it" } ?: "")
             val sub = if (rc.expired) "Plan has expired" else rc.expiry?.let { "Validity ends ${Reminders.whenText(it.toEpochDay())} · ${Extractors.pretty(it)}" }.orEmpty()
             return@remember Triple("RECHARGE", head, sub)
         }
         when (m.result.category) {
-            Category.BILL -> Extractors.bill(m.body)?.let { b ->
+            Category.BILL -> Extractors.bill(m.body, msgDay)?.let { b ->
                 val due = b.due?.let { "Due ${Extractors.pretty(it)} · ${Reminders.whenText(it.toEpochDay())}" }
                 Triple("BILL", b.amount?.let { "₹$it" } ?: "Bill", listOfNotNull(due, b.minDue?.let { "Min ₹$it" }).joinToString("\n"))
             }
             Category.OTP, Category.PROMOTION, Category.PERSONAL -> null
-            else -> Extractors.travel(m.body)?.let { t ->
+            else -> Extractors.travel(m.body, msgDay)?.let { t ->
                 val head = listOfNotNull(t.number, t.route).joinToString(" · ").ifEmpty { t.kind.name.lowercase().replaceFirstChar { it.uppercase() } }
                 val sub = listOfNotNull(
                     t.date?.let { Extractors.pretty(it) + (t.time?.let { tm -> " · $tm" } ?: "") },

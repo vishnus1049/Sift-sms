@@ -345,8 +345,17 @@ object Extractors {
     }
 
     /** Prepaid validity reminder: "Your Jio plan expires on 28-Dec-26", "Airtel pack expiring tomorrow", "2 days left". */
+    /** Add-on services (caller tunes, music, OTT, games) — their expiry is not the mobile plan's. */
+    private val ADD_ON = Regex(
+        """jio\s*tunes?|caller\s*tunes?|hello\s*tunes?|\btunes?\b|jio\s*saavn|saavn|wynk|gaana|hungama|jio\s*cinema|jiohotstar|""" +
+            """\bott\b|netflix|prime\s*video|sony\s*liv|zee5|games?\s*(?:pack|subscription)|subscription\s*(?:of|for)|\bvas\b|value\s*added|""" +
+            """jio\s*cloud|jio\s*fiber|airfiber|broadband|dth|tata\s*play|dish\s*tv""",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun recharge(text: String, header: String? = null, today: LocalDate = LocalDate.now()): RechargeInfo? {
         if (!PREPAID.containsMatchIn(text)) return null
+        if (ADD_ON.containsMatchIn(text)) return null
         val operator = operatorOf(header, text)
         val expired = EXPIRED.containsMatchIn(text)
         if (!expired && !EXPIRY_WORD.containsMatchIn(text) && !DAYS_LEFT.containsMatchIn(text)) return null

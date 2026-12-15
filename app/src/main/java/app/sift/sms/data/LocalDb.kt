@@ -164,6 +164,9 @@ interface MetaDao {
     @Query("SELECT * FROM reminder WHERE (done = 1 OR dueEpochDay < :fromDay) AND dueEpochDay >= :sinceDay ORDER BY dueEpochDay DESC LIMIT 300")
     fun recentPast(fromDay: Long, sinceDay: Long): Flow<List<Reminder>>
 
+    @Query("SELECT * FROM reminder WHERE done = 0")
+    suspend fun openReminders(): List<Reminder>
+
     @Query("SELECT * FROM reminder WHERE smsId = :smsId")
     suspend fun reminder(smsId: Long): Reminder?
 

@@ -127,10 +127,11 @@ object Notifier {
         if (scam == null && tab != Tab.PERSONAL && result.category == Category.TRANSACTION) {
             Extractors.transaction(body)?.let { t ->
                 val bank = Extractors.prettyHeader(title)
-                val amount = (if (t.debit) "− " else "+ ") + inr(t.amount)
+                val isPending = result.money?.direction == app.sift.sms.classify.MessageClassifier.Direction.PENDING
+                val amount = (if (isPending) "↻ " else if (t.debit) "− " else "+ ") + inr(t.amount)
                 val mode = Extractors.paymentMode(body)
                 val heading = SpannableStringBuilder().apply {
-                    append(amount, ForegroundColorSpan(if (t.debit) 0xFFE5533D.toInt() else 0xFF2E9E5B.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    append(amount, ForegroundColorSpan(if (isPending) 0xFF1E88E5.toInt() else if (t.debit) 0xFFE5533D.toInt() else 0xFF2E9E5B.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     mode?.let { append("  $it") }
                 }
@@ -145,18 +146,28 @@ object Notifier {
                 b.setContentText(line)
                 b.setSubText(bank)
                 // Samsung / Android 12+ drop colour spans in the standard title, so draw it ourselves.
-                val color = if (t.debit) 0xFFE5533D.toInt() else 0xFF2E9E5B.toInt()
+                // Refund "initiated" / "will be credited": blue, no + sign — it's information, not money received yet.
+                val pending = result.money?.direction == app.sift.sms.classify.MessageClassifier.Direction.PENDING
+                val color = when { pending -> 0xFF1E88E5.toInt(); t.debit -> 0xFFE5533D.toInt(); else -> 0xFF2E9E5B.toInt() }
                 val shortBank = bank.removeSuffix(" Bank")
                 val acct = shortBank + (t.accountTail?.let { " XX$it" } ?: "")
                 val who = t.merchant ?: (bank + (t.accountTail?.let { if (t.isCard) " Card XX$it" else " A/c XX$it" } ?: ""))
-                val amountText = (if (t.debit) "- " else "+ ") + inr(t.amount).replace("₹", "₹ ")
+                val amountText = (if (pending) "" else if (t.debit) "- " else "+ ") + inr(t.amount).replace("₹", "₹ ")
                 val sub = (if (t.debit) "From " else "To ") + acct +
                     (mode?.let { " · $it" } ?: "") +
                     (t.balance?.let { if (t.balanceIsLimit) " · Limit ${inr(it)}" else " · Bal ${inr(it)}" } ?: "")
                 fun views(expanded: Boolean) = RemoteViews(context.packageName, R.layout.notif_txn).apply {
                     setTextViewText(R.id.tx_amount, amountText)
                     setTextColor(R.id.tx_amount, color)
-                    setTextViewText(R.id.tx_title, if (t.debit || t.merchant != null) who else "$who 🎉")
+                    setTextViewText(
+                        R.id.tx_title,
+                        when {
+                            pending -> if (Regex("refund", RegexOption.IGNORE_CASE).containsMatchIn(body)) "Refund initiated" else "Credit in process"
+                            t.debit || t.merchant != null -> who
+                            else -> "$who 🎉"
+                        },
+                    )
+                    if (pending) setTextViewText(R.id.tx_sub, "From ${Extractors.prettyHeader(title)} · not credited yet")
                     setTextViewText(R.id.tx_sub, sub)
                     if (expanded) {
                         setTextViewText(R.id.tx_body, body)

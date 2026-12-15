@@ -57,7 +57,15 @@ object MessageClassifier {
     /** Top-level inbox tabs, like SMS Organizer. */
     enum class Tab { PERSONAL, TRANSACTIONS, PROMOTIONS }
 
-    enum class Direction { DEBIT, CREDIT }
+    /** PENDING = refund/credit initiated or in process, not yet in the account. */
+    enum class Direction { DEBIT, CREDIT, PENDING }
+
+    /** "refund initiated", "will be credited within 7 days", "is being processed" … */
+    val PENDING_MONEY = Regex(
+        """\b(?:initiated|in\s*process|being\s*processed|under\s*process|will\s*be\s*(?:credited|refunded|reversed|processed|transferred)|""" +
+            """to\s*be\s*(?:credited|refunded)|expected\s*(?:to\s*be\s*credited|in)|should\s*reflect|within\s*\d+\s*(?:working|business)?\s*days)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     data class Money(val amount: String, val direction: Direction?)
 
@@ -154,6 +162,8 @@ object MessageClassifier {
         val debitAt = DEBIT.find(body)?.range?.first ?: Int.MAX_VALUE
         val creditAt = CREDIT.find(body)?.range?.first ?: Int.MAX_VALUE
         val dir = when {
+            creditAt != Int.MAX_VALUE && debitAt == Int.MAX_VALUE && PENDING_MONEY.containsMatchIn(body) -> Direction.PENDING
+            Regex("""\brefund""", RegexOption.IGNORE_CASE).containsMatchIn(body) && PENDING_MONEY.containsMatchIn(body) -> Direction.PENDING
             debitAt == Int.MAX_VALUE && creditAt == Int.MAX_VALUE -> null
             debitAt <= creditAt -> Direction.DEBIT
             else -> Direction.CREDIT

@@ -23,6 +23,8 @@ class RechargeDeliveryTest {
         val gone = Extractors.recharge("Your Jio plan has expired. Recharge now to resume services.", "JIOINF", today)!!
         assertTrue(gone.expired); assertNull(gone.expiry)
 
+        assertNull(Extractors.recharge("JioTune on your Jio number 9495197310 will expire tomorrow. Click http://tiny.jio.com/djiosaavndl to renew your JioTune and to continue enjoying the service.", "JIOSVC", today))
+        assertNull(Extractors.recharge("JioTune will stop playing for your Jio Number 9495197310 on Wed Nov 18th 2026 as renewal is pending.", "JIOSVC", today))
         assertNull(Extractors.recharge("Get 2GB extra data on Rs 449 plan. Recharge today!", "JIOINF", today))
         assertNull(Extractors.recharge("Your OTP for login is 123456", "JIOINF", today))
     }

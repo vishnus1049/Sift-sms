@@ -1,5 +1,6 @@
 package app.sift.sms.work
 
+import java.time.Instant
 import android.Manifest
 import android.content.Context
 import android.provider.Telephony
@@ -47,9 +48,11 @@ object Reminders {
         val result = MessageClassifier.classify(sender, body)
         val dao = context.sift.db.meta()
         if (result.category == Category.OTP) return null
+        // "tomorrow" / "in 3 days" count from the day the SMS arrived, not from today.
+        val msgDay = Instant.ofEpochMilli(receivedAt).atZone(ZoneId.systemDefault()).toLocalDate()
 
         // Orders & shipments
-        Extractors.delivery(body, sender.header, today)?.takeIf { result.category != Category.PROMOTION }?.let { d ->
+        Extractors.delivery(body, sender.header, msgDay)?.takeIf { result.category != Category.PROMOTION }?.let { d ->
             val merchant = d.merchant ?: sender.header?.let { prettyHeader(it) } ?: address
             if (d.status == Extractors.DeliveryStatus.DELIVERED || d.status == Extractors.DeliveryStatus.CANCELLED ||
                 d.status == Extractors.DeliveryStatus.RETURNED
@@ -72,7 +75,7 @@ object Reminders {
         }
 
         // Prepaid validity
-        Extractors.recharge(body, sender.header, today)?.let { rc ->
+        Extractors.recharge(body, sender.header, msgDay)?.let { rc ->
             val expiry = rc.expiry ?: return null
             if (expiry.isBefore(today)) return null
             if (dao.countSame("RECHARGE", address, expiry.toEpochDay()) > 0) return null
@@ -87,7 +90,7 @@ object Reminders {
 
         val reminder: Reminder = when (result.category) {
             Category.BILL -> {
-                val b = Extractors.bill(body, today) ?: return null
+                val b = Extractors.bill(body, msgDay) ?: return null
                 val due = b.due ?: return null
                 if (due.isBefore(today)) return null
                 if (dao.countSame("BILL", address, due.toEpochDay()) > 0) return null
@@ -97,7 +100,7 @@ object Reminders {
                 )
             }
             Category.TRAVEL, Category.OTHER, Category.TRANSACTION -> {
-                val t = Extractors.travel(body, today) ?: return null
+                val t = Extractors.travel(body, msgDay) ?: return null
                 val date = t.date ?: return null
                 if (date.isBefore(today)) return null
                 if (t.pnr != null && dao.countPnr(t.pnr, date.toEpochDay()) > 0) return null
@@ -111,6 +114,30 @@ object Reminders {
         if (dao.insertReminder(reminder) == -1L) return null
         schedule(context, reminder)
         return reminder
+    }
+
+    /**
+     * Re-checks open recharge / delivery reminders with the current rules (one-off after an update):
+     * drops ones that no longer qualify (e.g. JioTune expiry) and fixes dates that were counted from the wrong day.
+     */
+    suspend fun revalidate(context: Context) = withContext(Dispatchers.IO) {
+        val dao = context.sift.db.meta()
+        val today = LocalDate.now()
+        dao.openReminders().filter { it.kind == "RECHARGE" || it.kind == "DELIVERY" }.forEach { r ->
+            val row = context.contentResolver.query(
+                android.content.ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, r.smsId),
+                arrayOf(Telephony.Sms.BODY, Telephony.Sms.DATE), null, null, null,
+            )?.use { c -> if (c.moveToFirst()) c.getString(0).orEmpty() to c.getLong(1) else null }
+            val (body, date) = row ?: run { cancel(context, r.smsId); dao.deleteReminder(r.smsId); return@forEach }
+            val header = MessageClassifier.parseSender(r.address).header
+            val day = Instant.ofEpochMilli(date).atZone(ZoneId.systemDefault()).toLocalDate()
+            val due = if (r.kind == "RECHARGE") Extractors.recharge(body, header, day)?.expiry else Extractors.delivery(body, header, day)?.eta
+            if (due == null || due.isBefore(today)) { cancel(context, r.smsId); dao.deleteReminder(r.smsId) }
+            else if (due.toEpochDay() != r.dueEpochDay) {
+                val fixed = r.copy(dueEpochDay = due.toEpochDay())
+                dao.deleteReminder(r.smsId); dao.insertReminder(fixed); schedule(context, fixed)
+            }
+        }
     }
 
     /** Scans recent inbox once (first run / daily) so existing bills and trips show up. */

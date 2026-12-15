@@ -356,7 +356,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 when (money.direction) {
                     MessageClassifier.Direction.DEBIT -> { spent += amt; count++ }
                     MessageClassifier.Direction.CREDIT -> { received += amt; count++ }
-                    null -> Unit
+                    MessageClassifier.Direction.PENDING, null -> Unit
                 }
             }
         }
@@ -404,6 +404,8 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                     }
                 }
                 if (category != MessageClassifier.Category.TRANSACTION) continue
+                // Refund "initiated" / "will be credited": not money in the account yet.
+                if (MessageClassifier.PENDING_MONEY.containsMatchIn(body) && Extractors.transaction(body)?.debit == false) continue
                 val t = Extractors.transaction(body)
                 val tail: String?
                 val isCard: Boolean
