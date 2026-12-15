@@ -136,6 +136,8 @@ data class FinanceOverview(
     val cards: List<CardBill> = emptyList(),
 )
 
+private val OTP_HINT = Regex("""(?<!\d)\d{4,8}(?!\d)""")
+
 private val CREDIT_CARD = Regex("""credit\s*card|\bcc\b|card\s*limit|avl\.?\s*lmt|available\s*limit""", RegexOption.IGNORE_CASE)
 
 class SmsRepository(private val context: Context, private val db: LocalDb) {
@@ -225,11 +227,17 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             val sender = MessageClassifier.parseSender(address.substringBefore(","))
             val result = MessageClassifier.classify(sender, snippet)
             val ov = overrides[threadId]
-            val tab = ov?.tab?.let { runCatching { Tab.valueOf(it) }.getOrNull() }
-                ?: MessageClassifier.tabFor(sender, snippet)
+            val name = if (sender.type == MessageClassifier.SenderType.PERSONAL) contactName(address) else null
+            // Unknown phone numbers that send OTPs or bank alerts (not people you know) go to Transactions.
+            val autoTab = MessageClassifier.tabFor(sender, snippet).let { t ->
+                if (t == Tab.PERSONAL && name == null && result.category in setOf(
+                        MessageClassifier.Category.OTP, MessageClassifier.Category.TRANSACTION, MessageClassifier.Category.BILL,
+                    )
+                ) Tab.TRANSACTIONS else t
+            }
+            val tab = ov?.tab?.let { runCatching { Tab.valueOf(it) }.getOrNull() } ?: autoTab
             val blocked = normalizeAddress(address) in blockedAddr ||
                 keywords.any { snippet.contains(it, ignoreCase = true) }
-            val name = if (sender.type == MessageClassifier.SenderType.PERSONAL) contactName(address) else null
             Conversation(
                 threadId = threadId,
                 address = address,
@@ -311,7 +319,8 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             )
         }
 
-    suspend fun recentOtps(hours: Int = 48): List<OtpItem> = withContext(Dispatchers.IO) {
+    /** OTP messages, newest first. Default: the last 6 months, so older OTPs show in the OTPs tab too. */
+    suspend fun recentOtps(hours: Int = 24 * 180, limit: Int = 400): List<OtpItem> = withContext(Dispatchers.IO) {
         if (!has(Manifest.permission.READ_SMS)) return@withContext emptyList()
         val since = System.currentTimeMillis() - hours * 3_600_000L
         cr.query(
@@ -322,6 +331,8 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             val address = c.str(Telephony.Sms.ADDRESS).orEmpty()
             val body = c.str(Telephony.Sms.BODY).orEmpty()
             val sender = MessageClassifier.parseSender(address)
+            // Cheap pre-check before the full classifier: OTP texts always contain a 4–8 digit code.
+            if (!OTP_HINT.containsMatchIn(body)) return@mapAll null
             val r = MessageClassifier.classify(sender, body)
             if (r.category != MessageClassifier.Category.OTP || r.otp == null) return@mapAll null
             OtpItem(
@@ -329,7 +340,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 address = address, title = sender.header ?: contactName(address) ?: address,
                 otp = r.otp, body = body, date = c.long(Telephony.Sms.DATE),
             )
-        }.filterNotNull()
+        }.filterNotNull().take(limit)
     }
 
     /** Approximate debits/credits this calendar month, parsed from bank/UPI SMS. */

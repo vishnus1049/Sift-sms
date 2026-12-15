@@ -820,10 +820,27 @@ private fun OtpSelectionBar(count: Int, allSelected: Boolean, onClose: () -> Uni
 @Composable
 private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) -> Unit, onLongPress: (OtpItem) -> Unit, onDelete: (OtpItem) -> Unit) {
     val ctx = LocalContext.current
-    if (otps.isEmpty()) { EmptyState(Art.OTP, "No recent OTPs", "Codes from the last 48 hours show here with a Copy button."); return }
+    if (otps.isEmpty()) { EmptyState(Art.OTP, "No OTPs", "Verification codes from your SMS show here with a Copy button."); return }
     val selecting = selected.isNotEmpty()
+    val today = remember { LocalDate.now() }
+    fun group(t: Long): String {
+        val d = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        return when {
+            d == today -> "Today"
+            d == today.minusDays(1) -> "Yesterday"
+            d.isAfter(today.minusDays(7)) -> "This week"
+            d.isAfter(today.minusDays(30)) -> "This month"
+            else -> "Older"
+        }
+    }
+    val grouped = remember(otps) { otps.groupBy { group(it.date) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-        items(otps, key = { it.messageId }) { o ->
+      grouped.forEach { (label, list) ->
+        item(key = "g$label") {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp))
+        }
+        items(list, key = { it.messageId }) { o ->
             val fresh = System.currentTimeMillis() - o.date < 10 * 60_000L
             val isSel = o.messageId in selected
             Row(
@@ -863,6 +880,7 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
             }
             HorizontalDivider(Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         }
+      }
     }
 }
 
