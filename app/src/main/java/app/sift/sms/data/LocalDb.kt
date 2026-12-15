@@ -108,8 +108,42 @@ data class ScheduledSms(
     val sendAt: Long,
 )
 
+/**
+ * What Sift learned about each inbox SMS, worked out once when it arrives (or on the first scan),
+ * so screens don't re-run the classifier over months of messages. Stays on the phone.
+ */
+@Entity(tableName = "msg_index")
+data class MsgIndex(
+    @PrimaryKey val smsId: Long,
+    val threadId: Long,
+    val date: Long,
+    val address: String,
+    val category: String,
+    val otp: String?,
+    /** Body kept only for OTP messages (for the OTPs tab). */
+    val otpBody: String?,
+    /** Worth reading for Finance: transactions, bills, card statements/payments, mandates. */
+    val fin: Boolean,
+    val amount: Double?,
+    val currency: String,
+    val direction: String?,
+)
+
 @Dao
 interface MetaDao {
+    // ---- message index
+    @Query("SELECT MAX(smsId) FROM msg_index") fun indexMaxId(): Long?
+    @Query("SELECT smsId FROM msg_index") fun indexIds(): List<Long>
+    @androidx.room.Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE) fun indexInsert(rows: List<MsgIndex>)
+    @Query("DELETE FROM msg_index WHERE smsId IN (:ids)") fun indexDelete(ids: List<Long>)
+    @Query("DELETE FROM msg_index") fun indexClear()
+    @Query("SELECT * FROM msg_index WHERE otp IS NOT NULL AND date > :since ORDER BY date DESC LIMIT :limit")
+    fun indexOtps(since: Long, limit: Int): List<MsgIndex>
+    @Query("SELECT * FROM msg_index WHERE category = 'TRANSACTION' AND date >= :since AND amount IS NOT NULL")
+    fun indexTxnsSince(since: Long): List<MsgIndex>
+    @Query("SELECT smsId FROM msg_index WHERE fin = 1 AND date > :since")
+    fun indexFinIds(since: Long): List<Long>
+
     @Query("SELECT * FROM blocked_sender ORDER BY addedAt DESC")
     fun blockedSenders(): Flow<List<BlockedSender>>
 
@@ -244,8 +278,8 @@ interface MetaDao {
 }
 
 @Database(
-    entities = [BlockedSender::class, BlockedKeyword::class, StarredMessage::class, ThreadOverride::class, Reminder::class, BinMessage::class, ScheduledSms::class],
-    version = 4,
+    entities = [BlockedSender::class, BlockedKeyword::class, StarredMessage::class, ThreadOverride::class, Reminder::class, BinMessage::class, ScheduledSms::class, MsgIndex::class],
+    version = 5,
     exportSchema = false,
 )
 abstract class LocalDb : RoomDatabase() {
@@ -283,8 +317,19 @@ abstract class LocalDb : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `msg_index` (`smsId` INTEGER NOT NULL, `threadId` INTEGER NOT NULL, `date` INTEGER NOT NULL, " +
+                        "`address` TEXT NOT NULL, `category` TEXT NOT NULL, `otp` TEXT, `otpBody` TEXT, `fin` INTEGER NOT NULL, " +
+                        "`amount` REAL, `currency` TEXT NOT NULL, `direction` TEXT, PRIMARY KEY(`smsId`))",
+                )
+            }
+        }
+
         fun create(context: Context): LocalDb =
-            Room.databaseBuilder(context, LocalDb::class.java, "sift-meta.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+            Room.databaseBuilder(context, LocalDb::class.java, "sift-meta.db")
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
     }
 }
 

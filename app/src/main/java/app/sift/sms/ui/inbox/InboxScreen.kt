@@ -632,17 +632,17 @@ private fun PillTab(label: String, selected: Boolean, dot: Boolean, onClick: () 
             shape = CircleShape,
             color = if (selected) scheme.primary else Color.Transparent,
             modifier = Modifier
-                .height(46.dp)
+                .height(38.dp)
                 .then(if (selected) Modifier else Modifier.border(1.dp, scheme.outline, CircleShape)),
         ) {
-            Box(Modifier.padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                 Text(
                     label, color = if (selected) scheme.onPrimary else scheme.onSurface,
-                    fontSize = 16.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 )
             }
         }
-        if (dot) Box(Modifier.align(Alignment.TopEnd).offset(x = (-14).dp, y = 8.dp).size(8.dp).background(UnreadDot, CircleShape))
+        if (dot) Box(Modifier.align(Alignment.TopEnd).offset(x = (-9).dp, y = 5.dp).size(7.dp).background(UnreadDot, CircleShape))
     }
 }
 

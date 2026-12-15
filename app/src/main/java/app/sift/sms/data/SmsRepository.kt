@@ -26,6 +26,7 @@ import app.sift.sms.classify.MessageClassifier.Tab
 import app.sift.sms.receiver.SmsStatusReceiver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 @Immutable
@@ -164,6 +165,26 @@ data class FinanceOverview(
 )
 
 private val OTP_HINT = Regex("""(?<!\d)\d{4,8}(?!\d)""")
+
+/** Rule version of the message index; bump when classifier/extractor rules change. */
+private const val INDEX_RULES = 1
+private const val INDEX_DAYS = 400L
+
+/** Words that make a business SMS worth a look on the Finance screen. */
+private val FIN_HINT = Regex(
+    """card|mandate|autopay|auto-?debit|statement|a/?c|acct|account|\bbal|debit|credit|payment|paid|due|emi|upi|neft|imps|rs\.?|inr|₹""",
+    RegexOption.IGNORE_CASE,
+)
+
+private class FinRow(val id: Long, val threadId: Long, val address: String, val body: String, val date: Long)
+
+/** Lets the Finance loop read [FinRow]s with the same calls it used on the provider cursor. */
+private class FinCursor(private val rows: List<FinRow>) {
+    private var i = -1
+    fun moveToNext(): Boolean = ++i < rows.size
+    fun getLong(col: Int): Long = when (col) { 0 -> rows[i].id; 1 -> rows[i].threadId; 4 -> rows[i].date; else -> error("col $col") }
+    fun getString(col: Int): String? = when (col) { 2 -> rows[i].address; 3 -> rows[i].body; else -> error("col $col") }
+}
 
 private val CREDIT_CARD = Regex("""credit\s*card|\bcc\b|card\s*limit|avl\.?\s*lmt|available\s*limit""", RegexOption.IGNORE_CASE)
 
@@ -398,27 +419,75 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         }
 
     /** OTP messages, newest first. Default: the last 6 months, so older OTPs show in the OTPs tab too. */
+    // ------------------------------------------------------------ message index
+    // Each inbox SMS is classified once and the result kept in Sift's own database.
+    // Bump INDEX_RULES whenever the classifier/extractor rules change: old results are rebuilt once.
+
+    private val indexLock = kotlinx.coroutines.sync.Mutex()
+    private val indexPrefs get() = context.getSharedPreferences("sift_state", Context.MODE_PRIVATE)
+
+    /** Brings the index up to date: new messages are classified, deleted ones dropped. */
+    suspend fun syncIndex() = withContext(Dispatchers.IO) {
+        if (!has(Manifest.permission.READ_SMS)) return@withContext
+        indexLock.withLock {
+            val dao = db.meta()
+            if (indexPrefs.getInt("indexRules", 0) != INDEX_RULES) {
+                dao.indexClear()
+                indexPrefs.edit().putInt("indexRules", INDEX_RULES).apply()
+            }
+            val horizon = System.currentTimeMillis() - INDEX_DAYS * 86_400_000L
+            val maxId = dao.indexMaxId() ?: 0L
+            val batch = ArrayList<MsgIndex>(256)
+            cr.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                "${Telephony.Sms._ID} > ? AND ${Telephony.Sms.DATE} > ?", arrayOf(maxId.toString(), horizon.toString()), null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    batch += indexRow(c.getLong(0), c.getLong(1), c.getString(2).orEmpty(), c.getString(3).orEmpty(), c.getLong(4))
+                    if (batch.size >= 256) { dao.indexInsert(batch); batch.clear() }
+                }
+            }
+            if (batch.isNotEmpty()) dao.indexInsert(batch)
+            // Drop rows for messages that were deleted (or moved to the Bin).
+            val live = HashSet<Long>()
+            cr.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID), null, null, null)
+                ?.use { c -> while (c.moveToNext()) live += c.getLong(0) }
+            val gone = dao.indexIds().filter { it !in live }
+            gone.chunked(500).forEach { dao.indexDelete(it) }
+        }
+    }
+
+    private fun indexRow(id: Long, threadId: Long, address: String, body: String, date: Long): MsgIndex {
+        val sender = MessageClassifier.parseSender(address)
+        val r = MessageClassifier.classify(sender, body)
+        val business = sender.type == MessageClassifier.SenderType.BUSINESS
+        val cat = r.category
+        val fin = business && cat != MessageClassifier.Category.OTP && (
+            cat == MessageClassifier.Category.TRANSACTION || cat == MessageClassifier.Category.BILL || FIN_HINT.containsMatchIn(body)
+            )
+        val isOtp = cat == MessageClassifier.Category.OTP && r.otp != null
+        val money = r.money?.takeIf { business && cat == MessageClassifier.Category.TRANSACTION }
+        return MsgIndex(
+            smsId = id, threadId = threadId, date = date, address = address, category = cat.name,
+            otp = if (isOtp) r.otp else null, otpBody = if (isOtp) body else null, fin = fin,
+            amount = money?.amount?.replace(",", "")?.toDoubleOrNull(), currency = money?.currency ?: "INR",
+            direction = money?.direction?.name,
+        )
+    }
+
     suspend fun recentOtps(hours: Int = 24 * 180, limit: Int = 400): List<OtpItem> = withContext(Dispatchers.IO) {
         if (!has(Manifest.permission.READ_SMS)) return@withContext emptyList()
+        syncIndex()
         val since = System.currentTimeMillis() - hours * 3_600_000L
-        cr.query(
-            Telephony.Sms.Inbox.CONTENT_URI,
-            arrayOf(Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
-            "${Telephony.Sms.DATE} > ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} DESC",
-        ).mapAll { c ->
-            val address = c.str(Telephony.Sms.ADDRESS).orEmpty()
-            val body = c.str(Telephony.Sms.BODY).orEmpty()
-            val sender = MessageClassifier.parseSender(address)
-            // Cheap pre-check before the full classifier: OTP texts always contain a 4–8 digit code.
-            if (!OTP_HINT.containsMatchIn(body)) return@mapAll null
-            val r = MessageClassifier.classify(sender, body)
-            if (r.category != MessageClassifier.Category.OTP || r.otp == null) return@mapAll null
+        db.meta().indexOtps(since, limit).map { m ->
+            val sender = MessageClassifier.parseSender(m.address)
             OtpItem(
-                messageId = c.long(Telephony.Sms._ID), threadId = c.long(Telephony.Sms.THREAD_ID),
-                address = address, title = sender.header ?: contactName(address) ?: address,
-                otp = r.otp, body = body, date = c.long(Telephony.Sms.DATE),
+                messageId = m.smsId, threadId = m.threadId, address = m.address,
+                title = sender.header ?: contactName(m.address) ?: m.address,
+                otp = m.otp!!, body = m.otpBody.orEmpty(), date = m.date,
             )
-        }.filterNotNull().take(limit)
+        }
     }
 
     /** Approximate debits/credits this calendar month, parsed from bank/UPI SMS. */
@@ -431,23 +500,13 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         var spent = 0.0
         var received = 0.0
         var count = 0
-        cr.query(
-            Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
-            "${Telephony.Sms.DATE} >= ?", arrayOf(cal.timeInMillis.toString()), null,
-        )?.use { c ->
-            while (c.moveToNext()) {
-                val sender = MessageClassifier.parseSender(c.getString(0).orEmpty())
-                if (sender.type != MessageClassifier.SenderType.BUSINESS) continue
-                val r = MessageClassifier.classify(sender, c.getString(1).orEmpty())
-                val money = r.money ?: continue
-                if (r.category != MessageClassifier.Category.TRANSACTION) continue
-                if (money.currency != "INR") continue
-                val amt = money.amount.replace(",", "").toDoubleOrNull() ?: continue
-                when (money.direction) {
-                    MessageClassifier.Direction.DEBIT -> { spent += amt; count++ }
-                    MessageClassifier.Direction.CREDIT -> { received += amt; count++ }
-                    MessageClassifier.Direction.PENDING, MessageClassifier.Direction.SCHEDULED, null -> Unit
-                }
+        syncIndex()
+        for (m in db.meta().indexTxnsSince(cal.timeInMillis)) {
+            if (m.currency != "INR") continue
+            val amt = m.amount ?: continue
+            when (m.direction) {
+                "DEBIT" -> { spent += amt; count++ }
+                "CREDIT" -> { received += amt; count++ }
             }
         }
         MoneySummary(spent, received, count)
@@ -470,11 +529,21 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         var spent = 0.0
         var received = 0.0
         var lastSpent = 0.0
-        cr.query(
-            Telephony.Sms.Inbox.CONTENT_URI,
-            arrayOf(Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
-            "${Telephony.Sms.DATE} > ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} DESC",
-        )?.use { c ->
+        // Only messages the index marked as money-related are read again; everything else is skipped.
+        syncIndex()
+        val finIds = db.meta().indexFinIds(since)
+        val cursors = finIds.chunked(800).mapNotNull { ids ->
+            cr.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                "${Telephony.Sms._ID} IN (${ids.joinToString(",")})", null, "${Telephony.Sms.DATE} DESC",
+            )
+        }
+        // Merge the chunks newest-first (statements rely on seeing the newest one first).
+        val rows = ArrayList<FinRow>(finIds.size)
+        for (cur in cursors) cur.use { c -> while (c.moveToNext()) rows += FinRow(c.getLong(0), c.getLong(1), c.getString(2).orEmpty(), c.getString(3).orEmpty(), c.getLong(4)) }
+        rows.sortByDescending { it.date }
+        FinCursor(rows).let { c ->
             while (c.moveToNext()) {
                 val address = c.getString(2).orEmpty()
                 val sender = MessageClassifier.parseSender(address)
