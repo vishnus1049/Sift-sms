@@ -32,6 +32,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -302,9 +304,6 @@ private fun MessagesPage(
                     close(); vm.markAllRead(listFor(MsgTab.entries[pager.currentPage]).filter { it.unread > 0 }.map { it.threadId })
                 })
                 DropdownMenuItem(text = { Text("Archived") }, onClick = { close(); openArchived() })
-                if (MsgTab.entries[pager.currentPage] == MsgTab.OTP && otps.isNotEmpty()) {
-                    DropdownMenuItem(text = { Text("Delete all OTPs") }, onClick = { close(); otpDeleteIds = otps.map { it.messageId }.toSet() })
-                }
             }
         }
         LazyRow(
@@ -331,6 +330,7 @@ private fun MessagesPage(
                     otps, otpSelected,
                     onOpen = { o -> if (otpSelected.isEmpty()) openThread(o.threadId) else otpSelected = otpSelected.toggled(o.messageId) },
                     onLongPress = { o -> otpSelected = otpSelected.toggled(o.messageId) },
+                    onDelete = { o -> vm.deleteOtps(setOf(o.messageId)) },
                 )
                 MsgTab.STARRED -> StarredList(starred, openThread, vm)
                 else -> ConversationList(
@@ -737,7 +737,7 @@ private fun OtpSelectionBar(count: Int, allSelected: Boolean, onClose: () -> Uni
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) -> Unit, onLongPress: (OtpItem) -> Unit) {
+private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) -> Unit, onLongPress: (OtpItem) -> Unit, onDelete: (OtpItem) -> Unit) {
     val ctx = LocalContext.current
     if (otps.isEmpty()) { EmptyText("No OTPs in the last 48 hours"); return }
     val selecting = selected.isNotEmpty()
@@ -764,6 +764,14 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
                         color = if (fresh) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(o.body, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (!selecting) {
+                    FilledIconButton(
+                        onClick = { onDelete(o); Toast.makeText(ctx, "OTP deleted", Toast.LENGTH_SHORT).show() },
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFE5533D), contentColor = Color.White),
+                    ) { Icon(Icons.Outlined.Delete, "Delete OTP", Modifier.size(20.dp)) }
+                    Spacer(Modifier.width(8.dp))
                 }
                 if (!selecting) FilledTonalButton(onClick = {
                     Notifier.copyToClipboard(ctx, "OTP", o.otp)

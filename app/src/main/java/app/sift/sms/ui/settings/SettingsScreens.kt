@@ -279,7 +279,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             if (p.otpAutoDelete) item {
                 FlatRow(
                     Icons.Outlined.Timer, "Delete OTPs after",
-                    value = mapOf(24 to "1 day", 48 to "2 days", 168 to "7 days")[p.otpRetentionHours] ?: "${p.otpRetentionHours} h",
+                    value = mapOf(24 to "1 day", 48 to "2 days", 168 to "7 days", 720 to "30 days")[p.otpRetentionHours] ?: "${p.otpRetentionHours} h",
                     onClick = { dialog = "otp" },
                 )
             }
@@ -360,7 +360,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             p.swipeRight, { k -> vm.updatePrefs { it.copy(swipeRight = k) } }, { dialog = null },
         )
         "otp" -> ChoiceDialog(
-            "Delete OTPs after", listOf("24" to "1 day", "48" to "2 days", "168" to "7 days"),
+            "Delete OTPs after", listOf("24" to "1 day", "48" to "2 days", "168" to "7 days", "720" to "30 days"),
             p.otpRetentionHours.toString(), { k -> vm.updatePrefs { it.copy(otpRetentionHours = k.toInt()) } }, { dialog = null },
         )
         "icon" -> AlertDialog(
