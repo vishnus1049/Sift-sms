@@ -170,7 +170,7 @@
                 android:resource="@xml/mms_paths" />
         </provider>
         <receiver android:name=".receiver.NotificationActionReceiver" android:exported="false" />
-        <receiver android:name=".widget.OtpWidget" android:exported="false" android:label="Sift OTP">
+        <receiver android:name=".widget.OtpWidget" android:exported="false" android:label="Sift SMS · OTP">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

@@ -103,7 +103,7 @@ class MainActivity : FragmentActivity() {
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         checkDefault()
         if (!isDefault) roleStatus = "Android didn't switch the default (result ${res.resultCode}). " +
-            "Use the button below and pick Sift under \"SMS app\"."
+            "Use the button below and pick Sift SMS under \"SMS app\"."
     }
 
     /** App lock: false until fingerprint / screen lock succeeds; reset when Sift leaves the screen. */
@@ -159,7 +159,7 @@ class MainActivity : FragmentActivity() {
     private fun unlockApp() {
         if (prompting) return
         prompting = true
-        Security.authenticate(this, "Unlock Sift") { ok ->
+        Security.authenticate(this, "Unlock Sift SMS") { ok ->
             prompting = false
             if (ok) appUnlocked = true
         }
@@ -244,7 +244,7 @@ private fun AppLockScreen(onUnlock: () -> Unit) {
     ) {
         Icon(Icons.Default.Lock, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(18.dp))
-        Text("Sift is locked", style = MaterialTheme.typography.headlineSmall)
+        Text("Sift SMS is locked", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
         Text("Use your fingerprint or screen lock to open your messages.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))
