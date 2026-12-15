@@ -2,6 +2,12 @@
 
 package app.sift.sms.ui.settings
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.GppMaybe
 import androidx.compose.material.icons.outlined.ScreenLockPortrait
@@ -124,6 +130,15 @@ import java.util.Date
 import java.util.Locale
 
 // ------------------------------------------------------------------------------------- building blocks
+
+/** Settings tabs: short pages instead of one long scroll. */
+private val SETTINGS_TABS = listOf(
+    "General" to Icons.Outlined.Tune,
+    "Messages" to Icons.Outlined.ChatBubbleOutline,
+    "OTPs & alerts" to Icons.Outlined.NotificationsNone,
+    "Security" to Icons.Outlined.Shield,
+    "Backup" to Icons.Outlined.CloudUpload,
+)
 
 @Composable
 private fun SectionHeader(text: String) {
@@ -271,9 +286,23 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/xml")) { uri -> uri?.let { vm.exportBackup(it) } }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
 
+    var tab by rememberSaveable { mutableStateOf(0) }
     LargeScaffold("Settings", onBack) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
-            item {
+      Column(Modifier.padding(padding).fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SETTINGS_TABS.forEachIndexed { i, (label, icon) ->
+                FilterChip(
+                    selected = tab == i, onClick = { tab = i }, shape = CircleShape,
+                    label = { Text(label) },
+                    leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
+                )
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            if (tab == 0) item {
                 FlatRow(
                     Icons.Outlined.Flag, "App status",
                     value = if (isDefault) "Default SMS app" else "Tap to make default SMS app",
@@ -283,6 +312,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                 )
             }
 
+            if (tab == 0) {
             item { SectionHeader("Appearance") }
             item { FlatRow(Icons.Outlined.Palette, "Theme", value = THEME_LABELS[p.theme]?.substringBefore(" (") ?: "Midnight", onClick = { dialog = "theme" }) }
             item {
@@ -298,6 +328,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
             item { FlatRow(Icons.Outlined.Apps, "App icon", value = AppIcon.current(ctx).label, onClick = { dialog = "icon" }) }
 
+            }
+            if (tab == 1) {
             item { SectionHeader("Messages") }
             item {
                 FlatRow(
@@ -334,6 +366,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     onClick = { vm.updatePrefs { it.copy(hideBlocked = !it.hideBlocked) } })
             }
 
+            }
+            if (tab == 2) {
             item { SectionHeader("OTPs") }
             item {
                 FlatRow(Icons.Outlined.ContentCopy, "Auto-copy OTP", "Copy the code as soon as it arrives", checked = p.otpAutoCopy,
@@ -351,6 +385,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                 )
             }
 
+            }
+            if (tab == 2) {
             item { SectionHeader("Notifications") }
             item {
                 FlatRow(Icons.Outlined.NotificationsOff, "Silence promotions", "No alerts for offers and marketing SMS", checked = p.silentPromotions,
@@ -362,6 +398,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                 })
             }
 
+            }
+            if (tab == 3) {
             item { SectionHeader("Security & privacy") }
             item {
                 FlatRow(Icons.Outlined.Lock, "App lock", "Ask for fingerprint or screen lock to open Sift", checked = p.appLock, onClick = {
@@ -405,6 +443,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     onClick = { vm.updatePrefs { it.copy(phoneBlock = !it.phoneBlock) } })
             }
 
+            }
+            if (tab == 4) {
             item { SectionHeader("Backup & restore") }
             item {
                 FlatRow(Icons.Outlined.CloudUpload, "Back up messages", "Save all SMS & MMS to a file (Drive, phone, USB)", onClick = {
@@ -430,11 +470,15 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                 }
             }
 
+            }
+            if (tab == 0) {
             item { SectionHeader("About") }
             item { FlatRow(Icons.Outlined.Lock, "Privacy", "No internet permission. Messages never leave your phone.") }
             item { FlatRow(Icons.Outlined.Info, "Version", value = version) }
             item { FlatRow(Icons.Outlined.CheckCircle, "Open source licences", "Android Jetpack, Material Components (Apache 2.0)") }
+            }
         }
+      }
     }
 
     when (dialog) {

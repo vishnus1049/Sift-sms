@@ -234,14 +234,18 @@ fun InboxScreen(
 }
 
 @Composable
-private fun UnreadStrip(count: Int, tab: String, on: Boolean, onToggle: (Boolean) -> Unit) {
+private fun UnreadStrip(total: Int, unread: Int, on: Boolean, onToggle: (Boolean) -> Unit) {
+    fun n(v: Int, one: String) = "$v $one" + if (v == 1) "" else "s"
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp).height(40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Off: how many chats are in the tab. On: how many of them are unread.
         Text(
-            if (count == 0) "All caught up" else "$count unread in $tab",
-            Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            when { !on -> n(total, "chat"); unread == 0 -> "All caught up"; else -> "$unread unread" },
+            Modifier.weight(1f), fontSize = 14.sp, maxLines = 1,
+            color = if (on && unread > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (on && unread > 0) FontWeight.SemiBold else FontWeight.Normal,
         )
         Text("Unread only", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
@@ -421,13 +425,13 @@ private fun MessagesPage(
             OtpStrip(freshOtp, onCopy = { copiedOtp = freshOtp.messageId }, onOpen = { PendingFocus.set(freshOtp.threadId, freshOtp.messageId); openThread(freshOtp.threadId) })
         }
         if (chatTab) {
-            val unreadCount = remember(byTab, curTab) {
-                when (curTab) {
-                    MsgTab.PERSONAL -> byTab[InboxTab.PERSONAL]; MsgTab.TRANSACTIONS -> byTab[InboxTab.TRANSACTIONS]
-                    else -> byTab[InboxTab.PROMOTIONS]
-                }.orEmpty().count { it.unread > 0 }
-            }
-            UnreadStrip(unreadCount, curTab.label, unreadOnly) { unreadOnly = it }
+            val tabList = when (curTab) {
+                MsgTab.PERSONAL -> byTab[InboxTab.PERSONAL]; MsgTab.TRANSACTIONS -> byTab[InboxTab.TRANSACTIONS]
+                else -> byTab[InboxTab.PROMOTIONS]
+            }.orEmpty()
+            val total = tabList.size
+            val unreadCount = remember(tabList) { tabList.count { it.unread > 0 } }
+            UnreadStrip(total, unreadCount, unreadOnly) { unreadOnly = it }
         }
         if (loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
