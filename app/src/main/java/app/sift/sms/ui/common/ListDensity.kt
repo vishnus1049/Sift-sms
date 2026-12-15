@@ -16,14 +16,16 @@ enum class ListDensity(
     val time: TextUnit,
     val showChips: Boolean,
 ) {
+    MINI("Extra compact", 6.dp, 34, 15.sp, 13.sp, 11.sp, false),
     COMPACT("Compact", 9.dp, 40, 16.sp, 14.sp, 12.sp, false),
-    COZY("Cozy", 12.dp, 46, 17.sp, 15.sp, 13.sp, true),
-    DEFAULT("Default", 16.dp, 52, 18.sp, 16.sp, 14.sp, true),
+    COZY("Comfortable", 12.dp, 46, 17.sp, 15.sp, 13.sp, true),
+    ROOMY("Roomy", 16.dp, 52, 18.sp, 16.sp, 14.sp, true),
     ;
 
     companion object {
-        fun of(key: String) = entries.firstOrNull { it.name == key } ?: DEFAULT
+        /** "DEFAULT" was the old name of ROOMY. Anything unknown falls back to Compact. */
+        fun of(key: String) = if (key == "DEFAULT") ROOMY else entries.firstOrNull { it.name == key } ?: COMPACT
     }
 }
 
-val LocalListDensity = staticCompositionLocalOf { ListDensity.DEFAULT }
+val LocalListDensity = staticCompositionLocalOf { ListDensity.COMPACT }

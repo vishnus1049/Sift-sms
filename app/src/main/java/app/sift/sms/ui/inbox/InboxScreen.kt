@@ -628,7 +628,7 @@ private fun ConversationList(
             } else {
                 ConversationRow(c, isSelected = c.threadId in selected, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) })
             }
-            HorizontalDivider(Modifier.padding(start = LocalListDensity.current.let { (20 + it.avatar + if (it == ListDensity.COMPACT) 12 else 16).dp }, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(Modifier.padding(start = LocalListDensity.current.let { (20 + it.avatar + if (it.ordinal <= ListDensity.COMPACT.ordinal) 12 else 16).dp }, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
@@ -706,7 +706,7 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
                 Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
             }
         } else Avatar(c.sender.header ?: c.title, size = dn.avatar, photo = c.photo)
-        Spacer(Modifier.width(if (dn == ListDensity.COMPACT) 12.dp else 16.dp))
+        Spacer(Modifier.width(if (dn.ordinal <= ListDensity.COMPACT.ordinal) 12.dp else 16.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (c.pinned) {
@@ -727,7 +727,7 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
                     color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(if (dn == ListDensity.COMPACT) 1.dp else 4.dp))
+            Spacer(Modifier.height(if (dn.ordinal <= ListDensity.COMPACT.ordinal) 1.dp else 4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (draft != null) Text(
                     buildAnnotatedString {
@@ -917,7 +917,8 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val unlocked by vm.financeUnlocked.collectAsStateWithLifecycle()
     val data by vm.finance.collectAsStateWithLifecycle()
-    val locked = prefs.financeLock && !prefs.appLock && !unlocked // app lock already covers Finance
+    // App lock already covers Finance; without a screen lock on the phone Finance can't be locked.
+    val locked = prefs.financeLock && !prefs.appLock && !unlocked && Security.available(ctx)
     LaunchedEffect(locked) { if (!locked) vm.loadFinance() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (!locked) vm.loadFinance() }
     val unlock: () -> Unit = {

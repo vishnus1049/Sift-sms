@@ -444,8 +444,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         )
         "density" -> ChoiceDialog(
             "Display density",
-            listOf("COMPACT" to "Compact · most chats, no chips", "COZY" to "Cozy · a little tighter", "DEFAULT" to "Default · roomy"),
-            p.density, { k -> vm.updatePrefs { it.copy(density = k) } }, { dialog = null },
+            listOf(
+                "MINI" to "Extra compact · smallest",
+                "COMPACT" to "Compact · default",
+                "COZY" to "Comfortable · category chips",
+                "ROOMY" to "Roomy · largest",
+            ),
+            ListDensity.of(p.density).name, { k -> vm.updatePrefs { it.copy(density = k) } }, { dialog = null },
         )
         "promoClean" -> ChoiceDialog(
             "Clean up old promotions", PROMO_CLEAN.entries.map { it.key.toString() to it.value },

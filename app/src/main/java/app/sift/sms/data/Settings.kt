@@ -26,7 +26,7 @@ data class Prefs(
     /** Action for swiping a chat to the left / right: READ, ARCHIVE, MOVE, DELETE, NONE. */
     val swipeLeft: String = "READ",
     val swipeRight: String = "MOVE",
-    val financeLock: Boolean = false,
+    val financeLock: Boolean = true,
     val quickReplies: Boolean = true,
     val quickReplyList: List<String> = DEFAULT_QUICK_REPLIES,
     /** Ask for fingerprint / screen lock every time Sift is opened. */
@@ -38,7 +38,7 @@ data class Prefs(
     /** Finance: show real balances instead of ***** . */
     val showBalance: Boolean = false,
     /** Chat list density: COMPACT, COZY or DEFAULT. */
-    val density: String = "DEFAULT",
+    val density: String = "COMPACT",
 )
 
 class Settings(context: Context) {
@@ -61,14 +61,14 @@ class Settings(context: Context) {
         hideOtpOnLock = sp.getBoolean("hideOtpOnLock", true),
         swipeLeft = sp.getString("swipeLeft", "READ") ?: "READ",
         swipeRight = sp.getString("swipeRight", "MOVE") ?: "MOVE",
-        financeLock = sp.getBoolean("financeLock", false),
+        financeLock = sp.getBoolean("financeLock", true),
         quickReplies = sp.getBoolean("quickReplies", true),
         quickReplyList = sp.getString("quickReplyList", null)?.split("\n")?.filter { it.isNotBlank() } ?: DEFAULT_QUICK_REPLIES,
         appLock = sp.getBoolean("appLock", false),
         phoneBlock = sp.getBoolean("phoneBlock", true),
         promoCleanDays = sp.getInt("promoCleanDays", 0),
         showBalance = sp.getBoolean("showBalance", false),
-        density = sp.getString("density", "DEFAULT") ?: "DEFAULT",
+        density = sp.getString("density", "COMPACT") ?: "COMPACT",
     )
 
     fun update(block: (Prefs) -> Prefs) {
