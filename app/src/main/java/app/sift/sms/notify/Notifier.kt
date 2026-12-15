@@ -90,6 +90,7 @@ object Notifier {
         smsId: Long? = null,
         scam: app.sift.sms.classify.ScamDetector.Risk? = null,
         hideOtpOnLock: Boolean = true,
+        hideAllOnLock: Boolean = false,
     ) {
         if (!canNotify(context)) return
         val channel = when {
@@ -119,7 +120,7 @@ object Notifier {
         if (scam == null && tab != Tab.PERSONAL) {
             Extractors.mandate(body)?.let { m ->
                 @Suppress("MissingPermission")
-                NotificationManagerCompat.from(context).notify(threadId.toInt(), buildMandate(context, threadId, title, body, m, smsId))
+                NotificationManagerCompat.from(context).notify(threadId.toInt(), buildMandate(context, threadId, title, body, m, smsId, hideAllOnLock))
                 return
             }
         }
@@ -127,7 +128,7 @@ object Notifier {
             val header = app.sift.sms.classify.MessageClassifier.parseSender(address).header
             Extractors.delivery(body, header)?.let { d ->
                 @Suppress("MissingPermission")
-                NotificationManagerCompat.from(context).notify(threadId.toInt(), buildDelivery(context, threadId, title, body, d, smsId))
+                NotificationManagerCompat.from(context).notify(threadId.toInt(), buildDelivery(context, threadId, title, body, d, smsId, hideAllOnLock))
                 return
             }
         }
@@ -201,13 +202,28 @@ object Notifier {
             ).addRemoteInput(remoteInput).setAllowGeneratedReplies(true).build()
             b.addAction(reply)
         }
+        b.lockPrivacy(context, hideAllOnLock)
         @Suppress("MissingPermission")
         NotificationManagerCompat.from(context).notify(threadId.toInt(), b.build())
     }
 
+    /** "Hide on lock screen: All messages": the lock screen shows only "Sift SMS · New message". */
+    private fun NotificationCompat.Builder.lockPrivacy(context: Context, hide: Boolean): NotificationCompat.Builder {
+        if (!hide) return this
+        setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        setPublicVersion(
+            NotificationCompat.Builder(context, CH_PERSONAL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Sift SMS")
+                .setContentText("New message · unlock to read")
+                .build(),
+        )
+        return this
+    }
+
     /** Autopay / e-mandate notice: blue amount, "Mandate (recurring payment)", merchant · date · bank. */
     private fun buildMandate(
-        context: Context, threadId: Long, title: String, body: String, m: Extractors.MandateInfo, smsId: Long?,
+        context: Context, threadId: Long, title: String, body: String, m: Extractors.MandateInfo, smsId: Long?, hideAll: Boolean = false,
     ): android.app.Notification {
         val blue = 0xFF1E88E5.toInt()
         val bank = Extractors.prettyHeader(title).removeSuffix(" Bank")
@@ -244,6 +260,7 @@ object Notifier {
             .setCustomHeadsUpContentView(views(false))
             .setCustomBigContentView(views(true))
             .addAction(0, "Mark read", action(context, NotificationActionReceiver.ACTION_MARK_READ, threadId))
+            .lockPrivacy(context, hideAll)
             .build()
     }
 
@@ -251,7 +268,7 @@ object Notifier {
 
     /** Shipment update like SMS Organizer: "Delivered 📦 FN1157…" / "AJIO order" with a TRACK button. */
     private fun buildDelivery(
-        context: Context, threadId: Long, title: String, body: String, d: Extractors.DeliveryInfo, smsId: Long?,
+        context: Context, threadId: Long, title: String, body: String, d: Extractors.DeliveryInfo, smsId: Long?, hideAll: Boolean = false,
     ): android.app.Notification {
         val merchant = d.merchant ?: Extractors.prettyHeader(title)
         val statusColor = when (d.status) {
@@ -306,6 +323,7 @@ object Notifier {
             )
             .addAction(0, "Mark read", action(context, NotificationActionReceiver.ACTION_MARK_READ, threadId))
         if (track != null) b.addAction(0, "Track", track)
+        b.lockPrivacy(context, hideAll)
         return b.build()
     }
 

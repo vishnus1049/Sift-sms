@@ -60,7 +60,12 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             val title = sender.header ?: app.repo.contactName(address) ?: address
             val prefs = app.settings.current
 
-            val scam = ScamDetector.check(sender, body, isContact = app.repo.contactName(address) != null)
+            val scam = if (!prefs.scamGuard) null else ScamDetector.check(sender, body, isContact = app.repo.contactName(address) != null)
+            // Auto-block: clear, high-risk scams from unknown numbers go straight to Spam without a notification.
+            if (scam != null && prefs.autoBlockScams && scam.score >= 6 && app.repo.contactName(address) == null) {
+                app.repo.blockSender(address, phoneLevel = false)
+                return@runAsync
+            }
             // A new message brings an archived chat back to the inbox.
             app.db.meta().override(threadId)?.takeIf { it.archived }?.let { app.db.meta().setOverride(it.copy(archived = false)) }
             val otp = result.otp
@@ -69,7 +74,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             }
             if (otp != null) OtpWidget.refresh(context)
             if (ChatState.isMuted(threadId)) return@runAsync // muted chat: stored, no notification
-            Notifier.showIncoming(context, threadId, address, title, body, tab, result, prefs.silentPromotions, smsId, scam, prefs.hideOtpOnLock)
+            Notifier.showIncoming(context, threadId, address, title, body, tab, result, prefs.silentPromotions, smsId, scam, prefs.hideOtpOnLock, prefs.lockScreenHide == "ALL")
         }
     }
 }

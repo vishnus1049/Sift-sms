@@ -129,6 +129,11 @@ class MainActivity : FragmentActivity() {
                     navigationBarStyle = if (dark) SystemBarStyle.dark(AColor.TRANSPARENT) else SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT),
                 )
             }
+            // Block screenshots / blank recent-apps preview when asked.
+            LaunchedEffect(prefs.secureScreen) {
+                if (prefs.secureScreen) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
             SiftTheme(prefs) {
                 CrashDialog()
                 Surface(Modifier.fillMaxSize()) {
@@ -146,13 +151,25 @@ class MainActivity : FragmentActivity() {
 
     private val mainVm: MainViewModel by viewModels()
 
+    private var stoppedAt = 0L
+
+    private fun relock() {
+        mainVm.financeUnlocked.value = false
+        if (sift.settings.current.appLock) appUnlocked = false
+    }
+
     override fun onStop() {
         super.onStop()
-        // Lock Finance again whenever the app leaves the screen.
-        if (!isChangingConfigurations) {
-            mainVm.financeUnlocked.value = false
-            if (sift.settings.current.appLock) appUnlocked = false
-        }
+        if (isChangingConfigurations) return
+        // Lock again after leaving the app: right away, or after the chosen auto-lock delay.
+        if (sift.settings.current.lockDelaySec <= 0) relock() else stoppedAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val delayMs = sift.settings.current.lockDelaySec * 1000L
+        if (stoppedAt > 0 && android.os.SystemClock.elapsedRealtime() - stoppedAt >= delayMs) relock()
+        stoppedAt = 0L
     }
 
     private var prompting = false

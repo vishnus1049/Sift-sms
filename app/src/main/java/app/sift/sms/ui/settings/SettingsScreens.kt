@@ -2,6 +2,9 @@
 
 package app.sift.sms.ui.settings
 
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.GppMaybe
+import androidx.compose.material.icons.outlined.ScreenLockPortrait
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.Surface
@@ -160,6 +163,9 @@ private fun FlatRow(
         HorizontalDivider(Modifier.padding(start = 72.dp, end = 22.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
+
+private val LOCK_DELAYS = linkedMapOf(0 to "Immediately", 30 to "After 30 seconds", 60 to "After 1 minute", 300 to "After 5 minutes")
+private val LOCK_HIDE = linkedMapOf("OTP" to "OTPs only", "ALL" to "All messages", "OFF" to "Nothing (show everything)")
 
 private val PROMO_CLEAN = linkedMapOf(0 to "Off", 7 to "7 days", 15 to "15 days", 30 to "30 days")
 
@@ -320,10 +326,6 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
             item { FlatRow(Icons.Outlined.Rule, "Message rules", "Senders moved to a tab, blocked senders and words", onClick = openRules) }
             item {
-                FlatRow(Icons.Outlined.Block, "Block at phone level too", "Blocked numbers also can't call or text you in any app", checked = p.phoneBlock,
-                    onClick = { vm.updatePrefs { it.copy(phoneBlock = !it.phoneBlock) } })
-            }
-            item {
                 FlatRow(Icons.Outlined.DeleteSweep, "Clean up old promotions", "Move offers & marketing SMS to Bin after",
                     value = PROMO_CLEAN[p.promoCleanDays] ?: "Off", onClick = { dialog = "promoClean" })
             }
@@ -333,10 +335,6 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
 
             item { SectionHeader("OTPs") }
-            item {
-                FlatRow(Icons.Outlined.Lock, "Hide OTP on lock screen", "Show the code only after unlocking", checked = p.hideOtpOnLock,
-                    onClick = { vm.updatePrefs { it.copy(hideOtpOnLock = !it.hideOtpOnLock) } })
-            }
             item {
                 FlatRow(Icons.Outlined.ContentCopy, "Auto-copy OTP", "Copy the code as soon as it arrives", checked = p.otpAutoCopy,
                     onClick = { vm.updatePrefs { it.copy(otpAutoCopy = !it.otpAutoCopy) } })
@@ -364,7 +362,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                 })
             }
 
-            item { SectionHeader("Security") }
+            item { SectionHeader("Security & privacy") }
             item {
                 FlatRow(Icons.Outlined.Lock, "App lock", "Ask for fingerprint or screen lock to open Sift", checked = p.appLock, onClick = {
                     val act = ctx as? FragmentActivity ?: return@FlatRow
@@ -373,6 +371,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     }
                 })
             }
+            if (p.appLock || p.financeLock) item {
+                FlatRow(Icons.Outlined.Timer, "Auto-lock after leaving Sift", "How long before it asks again",
+                    value = LOCK_DELAYS[p.lockDelaySec] ?: "Immediately", onClick = { dialog = "lockDelay" })
+            }
             if (!p.appLock) item {
                 FlatRow(Icons.Outlined.Security, "Lock Finance", "Ask for fingerprint or screen lock to open Finance", checked = p.financeLock, onClick = {
                     val act = ctx as? FragmentActivity ?: return@FlatRow
@@ -380,6 +382,27 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                         if (ok) vm.updatePrefs { it.copy(financeLock = !it.financeLock) }
                     }
                 })
+            }
+
+            item {
+                FlatRow(Icons.Outlined.ScreenLockPortrait, "Block screenshots & app preview", "Hides Sift in screenshots, screen recording and recent apps",
+                    checked = p.secureScreen, onClick = { vm.updatePrefs { it.copy(secureScreen = !it.secureScreen) } })
+            }
+            item {
+                FlatRow(Icons.Outlined.VisibilityOff, "Hide on lock screen", "What notifications show before you unlock",
+                    value = LOCK_HIDE[p.lockScreenHide] ?: "OTPs only", onClick = { dialog = "lockHide" })
+            }
+            item {
+                FlatRow(Icons.Outlined.GppMaybe, "Scam link guard", "Warn about scam SMS, disable their links and block APK files",
+                    checked = p.scamGuard, onClick = { vm.updatePrefs { it.copy(scamGuard = !it.scamGuard) } })
+            }
+            if (p.scamGuard) item {
+                FlatRow(Icons.Outlined.Shield, "Auto-block high-risk scams", "Clear scams from unknown numbers go straight to Spam, silently",
+                    checked = p.autoBlockScams, onClick = { vm.updatePrefs { it.copy(autoBlockScams = !it.autoBlockScams) } })
+            }
+            item {
+                FlatRow(Icons.Outlined.Block, "Block at phone level too", "Blocked numbers also can't call or text you in any app", checked = p.phoneBlock,
+                    onClick = { vm.updatePrefs { it.copy(phoneBlock = !it.phoneBlock) } })
             }
 
             item { SectionHeader("Backup & restore") }
@@ -451,6 +474,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                 "ROOMY" to "Roomy · largest",
             ),
             ListDensity.of(p.density).name, { k -> vm.updatePrefs { it.copy(density = k) } }, { dialog = null },
+        )
+        "lockDelay" -> ChoiceDialog(
+            "Auto-lock after leaving Sift", LOCK_DELAYS.entries.map { it.key.toString() to it.value },
+            p.lockDelaySec.toString(), { k -> vm.updatePrefs { it.copy(lockDelaySec = k.toInt()) } }, { dialog = null },
+        )
+        "lockHide" -> ChoiceDialog(
+            "Hide on lock screen", LOCK_HIDE.entries.map { it.key to it.value },
+            p.lockScreenHide, { k -> vm.updatePrefs { it.copy(lockScreenHide = k) } }, { dialog = null },
         )
         "promoClean" -> ChoiceDialog(
             "Clean up old promotions", PROMO_CLEAN.entries.map { it.key.toString() to it.value },

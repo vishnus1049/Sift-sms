@@ -2,6 +2,8 @@
 
 package app.sift.sms.ui.inbox
 
+import androidx.compose.ui.draw.scale
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AssistChip
@@ -232,6 +234,44 @@ fun InboxScreen(
 }
 
 @Composable
+private fun UnreadStrip(count: Int, tab: String, on: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp).height(40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            if (count == 0) "All caught up" else "$count unread in $tab",
+            Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text("Unread only", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = on, onCheckedChange = onToggle, modifier = Modifier.scale(0.8f))
+    }
+}
+
+@Composable
+private fun OtpStrip(o: OtpItem, onCopy: () -> Unit, onOpen: () -> Unit) {
+    val ctx = LocalContext.current
+    Surface(
+        onClick = onOpen, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Key, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Spacer(Modifier.width(10.dp))
+            Text(o.otp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text("  ·  ${o.title}", Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+            TextButton(onClick = {
+                Notifier.copyToClipboard(ctx, "OTP", o.otp)
+                Toast.makeText(ctx, "Copied ${o.otp}", Toast.LENGTH_SHORT).show()
+                onCopy()
+            }) { Text("Copy", fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+@Composable
 private fun RemindersPage(vm: MainViewModel, openThread: (Long) -> Unit, openSettings: () -> Unit, openSpam: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
@@ -351,11 +391,6 @@ private fun MessagesPage(
         } else Header("Messages") {
             IconButton(onClick = openSearch) { Icon(Icons.Default.Search, "Search") }
             HeaderMenu(openSettings, openSpam) { close ->
-                DropdownMenuItem(
-                    text = { Text("Unread only") }, onClick = { unreadOnly = !unreadOnly; close() },
-                    leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null) },
-                    trailingIcon = { Checkbox(checked = unreadOnly, onCheckedChange = { unreadOnly = it; close() }) },
-                )
                 DropdownMenuItem(text = { Text("Mark all as read") }, leadingIcon = { Icon(Icons.Outlined.DoneAll, null) }, onClick = {
                     close(); vm.markAllRead(listFor(MsgTab.entries[pager.currentPage]).filter { it.unread > 0 }.map { it.threadId })
                 })
@@ -377,14 +412,22 @@ private fun MessagesPage(
                 PillTab(t.label, selected = pager.currentPage == i, dot = hasUnread) { scope.launch { pager.animateScrollToPage(i) } }
             }
         }
-        if (unreadOnly) {
-            Row(Modifier.padding(start = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AssistChip(
-                    onClick = { unreadOnly = false }, label = { Text("Unread only") }, shape = CircleShape,
-                    leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null, Modifier.size(16.dp)) },
-                    trailingIcon = { Icon(Icons.Default.Close, "Show all", Modifier.size(16.dp)) },
-                )
+        val curTab = MsgTab.entries[pager.currentPage]
+        val chatTab = curTab == MsgTab.PERSONAL || curTab == MsgTab.TRANSACTIONS || curTab == MsgTab.PROMOTIONS
+        // Fresh OTP: one-line quick-copy strip on the chat tabs (the OTPs tab shows a big card instead).
+        val freshOtp = otps.firstOrNull()?.takeIf { System.currentTimeMillis() - it.date < 10 * 60_000L }
+        var copiedOtp by rememberSaveable { mutableStateOf(-1L) }
+        if (chatTab && freshOtp != null && copiedOtp != freshOtp.messageId) {
+            OtpStrip(freshOtp, onCopy = { copiedOtp = freshOtp.messageId }, onOpen = { PendingFocus.set(freshOtp.threadId, freshOtp.messageId); openThread(freshOtp.threadId) })
+        }
+        if (chatTab) {
+            val unreadCount = remember(byTab, curTab) {
+                when (curTab) {
+                    MsgTab.PERSONAL -> byTab[InboxTab.PERSONAL]; MsgTab.TRANSACTIONS -> byTab[InboxTab.TRANSACTIONS]
+                    else -> byTab[InboxTab.PROMOTIONS]
+                }.orEmpty().count { it.unread > 0 }
             }
+            UnreadStrip(unreadCount, curTab.label, unreadOnly) { unreadOnly = it }
         }
         if (loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -817,6 +860,41 @@ private fun OtpSelectionBar(count: Int, allSelected: Boolean, onClose: () -> Uni
     }
 }
 
+@Composable
+private fun OtpHero(o: OtpItem, now: Long, onOpen: () -> Unit, onDelete: () -> Unit) {
+    val ctx = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val minsLeft = ((10 * 60_000L - (now - o.date)) / 60_000L + 1).coerceIn(1, 10)
+    Surface(
+        onClick = onOpen, shape = RoundedCornerShape(28.dp), color = scheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Column(Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Key, null, Modifier.size(18.dp), tint = scheme.onPrimaryContainer)
+                Spacer(Modifier.width(8.dp))
+                Text("${o.title} · ${formatTime(o.date)}", Modifier.weight(1f), fontSize = 13.sp, color = scheme.onPrimaryContainer,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("expires in ~$minsLeft min", fontSize = 12.sp, color = scheme.onPrimaryContainer.copy(alpha = 0.75f))
+            }
+            Text(
+                o.otp.chunked(if (o.otp.length == 6) 3 else 4).joinToString(" "),
+                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 44.sp, color = scheme.onPrimaryContainer,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = {
+                    Notifier.copyToClipboard(ctx, "OTP", o.otp)
+                    Toast.makeText(ctx, "Copied ${o.otp}", Toast.LENGTH_SHORT).show()
+                }) { Icon(Icons.Default.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Copy") }
+                OutlinedButton(onClick = { onDelete(); Toast.makeText(ctx, "OTP moved to Bin", Toast.LENGTH_SHORT).show() }) {
+                    Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Delete")
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) -> Unit, onLongPress: (OtpItem) -> Unit, onDelete: (OtpItem) -> Unit) {
@@ -834,8 +912,13 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
             else -> "Older"
         }
     }
-    val grouped = remember(otps) { otps.groupBy { group(it.date) } }
+    // Ticks every 20 s so the hero card's "expires in" and its 10-minute window stay current.
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(20_000); now = System.currentTimeMillis() } }
+    val hero = otps.firstOrNull()?.takeIf { !selecting && now - it.date < 10 * 60_000L }
+    val grouped = remember(otps, hero) { otps.filter { it.messageId != hero?.messageId }.groupBy { group(it.date) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+      hero?.let { h -> item(key = "hero") { OtpHero(h, now, onOpen = { onOpen(h) }, onDelete = { onDelete(h) }) } }
       grouped.forEach { (label, list) ->
         item(key = "g$label") {
             Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,

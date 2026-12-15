@@ -39,6 +39,16 @@ data class Prefs(
     val showBalance: Boolean = false,
     /** Chat list density: COMPACT, COZY or DEFAULT. */
     val density: String = "COMPACT",
+    /** Seconds Sift may stay in the background before App lock / Finance lock asks again. */
+    val lockDelaySec: Int = 0,
+    /** FLAG_SECURE: no screenshots, blank preview in recent apps. */
+    val secureScreen: Boolean = false,
+    /** Notifications on the lock screen: OTP = hide OTP codes, ALL = hide every message, OFF = show everything. */
+    val lockScreenHide: String = "OTP",
+    /** Scam warnings, disabled links and the APK guard. */
+    val scamGuard: Boolean = true,
+    /** High-risk scams from unknown numbers go straight to Spam without a notification. */
+    val autoBlockScams: Boolean = false,
 )
 
 class Settings(context: Context) {
@@ -69,10 +79,15 @@ class Settings(context: Context) {
         promoCleanDays = sp.getInt("promoCleanDays", 0),
         showBalance = sp.getBoolean("showBalance", false),
         density = sp.getString("density", "COMPACT") ?: "COMPACT",
-    )
+        lockDelaySec = sp.getInt("lockDelaySec", 0),
+        secureScreen = sp.getBoolean("secureScreen", false),
+        lockScreenHide = sp.getString("lockScreenHide", null) ?: if (sp.getBoolean("hideOtpOnLock", true)) "OTP" else "OFF",
+        scamGuard = sp.getBoolean("scamGuard", true),
+        autoBlockScams = sp.getBoolean("autoBlockScams", false),
+    ).let { it.copy(hideOtpOnLock = it.lockScreenHide != "OFF") }
 
     fun update(block: (Prefs) -> Prefs) {
-        val p = block(_state.value)
+        val p = block(_state.value).let { it.copy(hideOtpOnLock = it.lockScreenHide != "OFF") }
         sp.edit()
             .putBoolean("otpAutoDelete", p.otpAutoDelete)
             .putInt("otpRetentionHours", p.otpRetentionHours)
@@ -95,6 +110,11 @@ class Settings(context: Context) {
             .putInt("promoCleanDays", p.promoCleanDays)
             .putBoolean("showBalance", p.showBalance)
             .putString("density", p.density)
+            .putInt("lockDelaySec", p.lockDelaySec)
+            .putBoolean("secureScreen", p.secureScreen)
+            .putString("lockScreenHide", p.lockScreenHide)
+            .putBoolean("scamGuard", p.scamGuard)
+            .putBoolean("autoBlockScams", p.autoBlockScams)
             .apply()
         _state.value = p
     }

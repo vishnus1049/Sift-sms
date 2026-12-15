@@ -154,6 +154,8 @@ private val OTP_HINT = Regex("""(?<!\d)\d{4,8}(?!\d)""")
 private val CREDIT_CARD = Regex("""credit\s*card|\bcc\b|card\s*limit|avl\.?\s*lmt|available\s*limit""", RegexOption.IGNORE_CASE)
 
 class SmsRepository(private val context: Context, private val db: LocalDb) {
+    /** Settings → Scam link guard. */
+    private val scamOn: Boolean get() = (context.applicationContext as? app.sift.sms.SiftApp)?.settings?.current?.scamGuard ?: true
     private val cr get() = context.contentResolver
     private val nameCache = ConcurrentHashMap<String, String>()
     private val noName = "\u0000"
@@ -256,7 +258,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 address = address,
                 name = name,
                 photo = if (name != null) contactPhoto(address) else null,
-                scam = ScamDetector.check(sender, snippet, isContact = name != null),
+                scam = if (scamOn) ScamDetector.check(sender, snippet, isContact = name != null) else null,
                 snippet = snippet.ifEmpty { "Media message" },
                 date = c.long(Telephony.Threads.DATE),
                 unread = unread[threadId] ?: 0,
@@ -296,7 +298,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 date = c.long(Telephony.Sms.DATE), incoming = incoming, status = status,
                 subId = c.getColumnIndex(Telephony.Sms.SUBSCRIPTION_ID).let { i -> if (i < 0 || c.isNull(i)) -1 else c.getInt(i) },
                 result = MessageClassifier.classify(sender, body),
-                scam = if (incoming) ScamDetector.check(sender, body, isContact = contactName(address) != null) else null,
+                scam = if (incoming && scamOn) ScamDetector.check(sender, body, isContact = contactName(address) != null) else null,
             )
         }
         (sms + mmsMessages(threadId)).sortedBy { it.date }
