@@ -259,7 +259,7 @@ object Notifier {
             .setContentIntent(openThreadIntent(context, r.threadId))
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .addAction(0, if (r.isBill) "Mark paid" else "Done", done)
+            .addAction(0, if (r.isBill) "Mark paid" else if (r.isRecharge) "Recharged" else "Done", done)
         @Suppress("MissingPermission")
         NotificationManagerCompat.from(context).notify(id, b.build())
     }

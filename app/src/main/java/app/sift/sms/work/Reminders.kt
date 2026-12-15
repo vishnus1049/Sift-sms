@@ -46,6 +46,44 @@ object Reminders {
         if (sender.type != MessageClassifier.SenderType.BUSINESS) return null
         val result = MessageClassifier.classify(sender, body)
         val dao = context.sift.db.meta()
+        if (result.category == Category.OTP) return null
+
+        // Orders & shipments
+        Extractors.delivery(body, sender.header, today)?.takeIf { result.category != Category.PROMOTION }?.let { d ->
+            val merchant = d.merchant ?: sender.header?.let { prettyHeader(it) } ?: address
+            if (d.status == Extractors.DeliveryStatus.DELIVERED || d.status == Extractors.DeliveryStatus.CANCELLED ||
+                d.status == Extractors.DeliveryStatus.RETURNED
+            ) {
+                dao.closeDeliveries(address, d.orderId)
+                return null
+            }
+            val eta = d.eta ?: return null
+            if (eta.isBefore(today)) return null
+            if (d.orderId != null && dao.countOrder(d.orderId) > 0) {
+                dao.closeDeliveries(address, d.orderId) // newer update replaces the older card
+            } else if (d.orderId == null && dao.countSame("DELIVERY", address, eta.toEpochDay()) > 0) return null
+            val r = Reminder(
+                smsId, threadId, address, "DELIVERY", "$merchant delivery",
+                null, d.status.label, eta.toEpochDay(), null, d.orderId, null, d.item, null, receivedAt, false,
+            )
+            if (dao.insertReminder(r) == -1L) return null
+            schedule(context, r)
+            return r
+        }
+
+        // Prepaid validity
+        Extractors.recharge(body, sender.header, today)?.let { rc ->
+            val expiry = rc.expiry ?: return null
+            if (expiry.isBefore(today)) return null
+            if (dao.countSame("RECHARGE", address, expiry.toEpochDay()) > 0) return null
+            val r = Reminder(
+                smsId, threadId, address, "RECHARGE", "${rc.operator ?: sender.header?.let { prettyHeader(it) } ?: "Mobile"} recharge",
+                rc.amount, null, expiry.toEpochDay(), null, null, null, null, null, receivedAt, false,
+            )
+            if (dao.insertReminder(r) == -1L) return null
+            schedule(context, r)
+            return r
+        }
 
         val reminder: Reminder = when (result.category) {
             Category.BILL -> {
@@ -103,9 +141,11 @@ object Reminders {
     fun schedule(context: Context, r: Reminder) {
         val day = r.dueEpochDay?.let(LocalDate::ofEpochDay) ?: return
         val now = System.currentTimeMillis()
-        val triggers = if (r.isBill) listOf(
+        val triggers = if (r.isBill || r.isRecharge) listOf(
             at(day.minusDays(2), LocalTime.of(9, 0)) to "early",
             at(day, LocalTime.of(9, 0)) to "due",
+        ) else if (r.isDelivery) listOf(
+            at(day, LocalTime.of(8, 30)) to "day",
         ) else {
             val dep = parseTime(r.time)
             listOfNotNull(
@@ -150,7 +190,13 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val day = r.dueEpochDay ?: return Result.success()
         val title: String
         val text: String
-        if (r.isBill) {
+        if (r.isRecharge) {
+            title = "${r.title} due ${Reminders.whenText(day)}"
+            text = "Validity ends ${Reminders.whenText(day)}" + (r.amount?.let { " · last plan ₹$it" } ?: "")
+        } else if (r.isDelivery) {
+            title = "${r.title} ${if (Reminders.daysUntil(day) == 0L) "arriving today" else Reminders.whenText(day)}"
+            text = listOfNotNull(r.route, r.number?.let { "Order $it" }).joinToString(" · ").ifEmpty { "Tap to view the message" }
+        } else if (r.isBill) {
             title = "${r.title} bill due ${Reminders.whenText(day)}"
             text = listOfNotNull(r.amount?.let { "₹$it" }, r.minDue?.let { "min ₹$it" }).joinToString(" · ").ifEmpty { "Tap to view the message" }
         } else {

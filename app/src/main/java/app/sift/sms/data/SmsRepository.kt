@@ -15,6 +15,7 @@ import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
+import app.sift.sms.classify.Categories
 import app.sift.sms.classify.Extractors
 import app.sift.sms.classify.MessageClassifier
 import app.sift.sms.classify.ScamDetector
@@ -106,6 +107,8 @@ data class Txn(
     val amount: Double,
     val debit: Boolean,
     val merchant: String?,
+    val mode: String? = null,
+    val category: String = Categories.OTHER,
 )
 
 data class CardBill(
@@ -404,8 +407,13 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 val isLimit: Boolean
                 if (t != null) {
                     tail = t.accountTail; isCard = t.isCard; balance = t.balance; isLimit = t.balanceIsLimit
-                    txns += Txn(c.getLong(0), threadId, date, bank, tail, isCard, t.amount, t.debit, t.merchant)
+                    val mode = Extractors.paymentMode(body)
+                    val cat = Categories.of(t.merchant, body, mode, t.debit)
+                    txns += Txn(c.getLong(0), threadId, date, bank, tail, isCard, t.amount, t.debit, t.merchant, mode, cat)
+                    val isSpend = Categories.countsAsSpending(cat)
                     when {
+                        date >= thisMonth && t.debit && !isSpend -> {}
+                        date >= lastMonth && date < thisMonth && t.debit && !isSpend -> {}
                         date >= thisMonth && t.debit -> spent += t.amount
                         date >= thisMonth -> received += t.amount
                         date >= lastMonth && t.debit -> lastSpent += t.amount

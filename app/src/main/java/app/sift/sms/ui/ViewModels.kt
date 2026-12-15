@@ -208,6 +208,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    /** Writes all Finance transactions as a CSV file (opens in Excel / Google Sheets). */
+    fun exportCsv(target: Uri) = viewModelScope.launch {
+        val ctx = getApplication<Application>()
+        val txns = _finance.value?.txns ?: repo.finance().txns
+        val ok = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                fun q(v: String?) = "\"" + v.orEmpty().replace("\"", "\"\"") + "\""
+                val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ENGLISH)
+                ctx.contentResolver.openOutputStream(target, "wt")!!.bufferedWriter().use { w ->
+                    w.write("\uFEFFDate,Bank,Account,Type,Amount,Payee,Category,Mode\n")
+                    txns.sortedBy { it.date }.forEach { t ->
+                        w.write(listOf(
+                            fmt.format(java.util.Date(t.date)), q(t.bank), q(t.tail?.let { (if (t.isCard) "Card " else "A/c ") + "XX$it" }),
+                            if (t.debit) "Debit" else "Credit", String.format(java.util.Locale.ENGLISH, "%.2f", t.amount),
+                            q(t.merchant), q(t.category), q(t.mode),
+                        ).joinToString(",") + "\n")
+                    }
+                }
+            }
+        }.isSuccess
+        android.widget.Toast.makeText(ctx, if (ok) "Exported ${txns.size} transactions" else "Export failed", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     // ---- bin
 
     val bin = repo.bin()

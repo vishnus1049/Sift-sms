@@ -96,6 +96,9 @@ import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.SpanStyle
+import app.sift.sms.classify.Categories
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -849,9 +852,20 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
         }
     }
     LaunchedEffect(Unit) { if (locked) unlock() }
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        uri?.let { vm.exportCsv(it) }
+    }
 
     Column(Modifier.fillMaxSize()) {
-        Header("Finance") { HeaderMenu(openSettings, openSpam, null) }
+        Header("Finance") {
+            HeaderMenu(openSettings, openSpam) { close ->
+                if (!locked && data?.txns?.isNotEmpty() == true) DropdownMenuItem(text = { Text("Export transactions (CSV)") }, onClick = {
+                    close()
+                    runCatching { csvLauncher.launch("sift-transactions-${LocalDate.now()}.csv") }
+                        .onFailure { Toast.makeText(ctx, "Couldn't open the file picker", Toast.LENGTH_SHORT).show() }
+                })
+            }
+        }
         val d = data
         when {
             locked -> Column(
@@ -873,7 +887,25 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
 @Composable
 private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: MainViewModel) {
     var filter by rememberSaveable { mutableIntStateOf(0) } // 0 all, 1 spent, 2 received
-    val txns = when (filter) { 1 -> f.txns.filter { it.debit }; 2 -> f.txns.filter { !it.debit }; else -> f.txns }
+    var catFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    val txns = (when (filter) { 1 -> f.txns.filter { it.debit }; 2 -> f.txns.filter { !it.debit }; else -> f.txns })
+        .let { l -> catFilter?.let { c -> l.filter { it.category == c } } ?: l }
+    val zone = java.time.ZoneId.systemDefault()
+    val monthStart = remember { LocalDate.now().withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli() }
+    val byCategory = remember(f) {
+        f.txns.filter { it.debit && it.date >= monthStart && Categories.countsAsSpending(it.category) }
+            .groupBy { it.category }.mapValues { e -> e.value.sumOf { it.amount } }
+            .entries.sortedByDescending { it.value }
+    }
+    val months = remember(f) {
+        val now = LocalDate.now().withDayOfMonth(1)
+        (3 downTo 0).map { back ->
+            val m = now.minusMonths(back.toLong())
+            val from = m.atStartOfDay(zone).toInstant().toEpochMilli()
+            val to = m.plusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            m to f.txns.filter { it.debit && it.date in from until to && Categories.countsAsSpending(it.category) }.sumOf { it.amount }
+        }
+    }
     val month = LocalDate.now().month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
     val onCard = MaterialTheme.colorScheme.onPrimaryContainer
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -900,6 +932,14 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
                 }
             }
         }
+        if (byCategory.isNotEmpty()) {
+            item { Text("Where it went in $month", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp)) }
+            val top = byCategory.first().value
+            items(byCategory, key = { "cat" + it.key }) { (cat, amt) ->
+                CategoryBar(cat, amt, amt / top, selected = catFilter == cat) { catFilter = if (catFilter == cat) null else cat }
+            }
+        }
+        if (months.any { it.second > 0 }) item { MonthlyTrend(months) }
         if (f.cards.isNotEmpty()) {
             item { Text("Credit card bills", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp)) }
             items(f.cards, key = { "card" + it.smsId }) { card ->
@@ -916,7 +956,12 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
         }
         item {
             Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 22.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Transactions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text("Transactions", style = MaterialTheme.typography.titleMedium)
+                    catFilter?.let { c ->
+                        Text("$c  ✕", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { catFilter = null })
+                    }
+                }
                 listOf("All", "Spent", "Received").forEachIndexed { i, l ->
                     FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) }, shape = CircleShape, modifier = Modifier.padding(start = 6.dp))
                 }
@@ -925,6 +970,58 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
         if (txns.isEmpty()) item { EmptyText("No bank or UPI transactions found in the last 4 months.") }
         items(txns.take(300), key = { it.smsId }) { t -> TxnRow(t) { openThread(t.threadId) } }
     }
+}
+
+@Composable
+private fun CategoryBar(cat: String, amount: Double, fraction: Double, selected: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .background(if (selected) scheme.secondaryContainer else Color.Transparent)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(cat, Modifier.weight(1f), fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Text(rupees(amount), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+        Spacer(Modifier.height(5.dp))
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(scheme.surfaceContainerHighest)) {
+            Box(Modifier.fillMaxWidth(fraction.toFloat().coerceIn(0.02f, 1f)).height(6.dp).clip(CircleShape).background(scheme.primary))
+        }
+    }
+}
+
+@Composable
+private fun MonthlyTrend(months: List<Pair<LocalDate, Double>>) {
+    val scheme = MaterialTheme.colorScheme
+    val max = months.maxOf { it.second }.coerceAtLeast(1.0)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Text("Monthly spending", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
+            months.forEachIndexed { i, (m, amt) ->
+                val current = i == months.lastIndex
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(compactRupees(amt), fontSize = 11.sp, color = scheme.onSurfaceVariant, maxLines = 1)
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        Modifier.width(34.dp).height((100 * (amt / max)).coerceAtLeast(3.0).dp)
+                            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                            .background(if (current) scheme.primary else scheme.primary.copy(alpha = 0.35f)),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(m.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), fontSize = 12.sp,
+                        fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
+                }
+            }
+        }
+    }
+}
+
+private fun compactRupees(v: Double): String = when {
+    v >= 100_000 -> "₹" + String.format(Locale.ENGLISH, "%.1fL", v / 100_000)
+    v >= 1_000 -> "₹" + String.format(Locale.ENGLISH, "%.1fk", v / 1_000)
+    else -> "₹" + v.toInt()
 }
 
 @Composable
@@ -1005,7 +1102,7 @@ private fun TxnRow(t: Txn, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(t.merchant ?: t.bank, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${t.bank}${t.tail?.let { " •• $it" } ?: ""} · ${formatTime(t.date)}",
+                "${t.bank}${t.tail?.let { " •• $it" } ?: ""} · ${formatTime(t.date)}" + (if (t.debit && t.category != Categories.OTHER) " · ${t.category}" else ""),
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

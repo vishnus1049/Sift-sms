@@ -66,6 +66,9 @@ data class Reminder(
     val done: Boolean,
 ) {
     val isBill: Boolean get() = kind == "BILL"
+    val isRecharge: Boolean get() = kind == "RECHARGE"
+    val isDelivery: Boolean get() = kind == "DELIVERY"
+    val isTrip: Boolean get() = kind == "TRAIN" || kind == "FLIGHT" || kind == "BUS"
 }
 
 /** A deleted SMS kept for [BIN_DAYS] days so it can be restored. [batch] groups one delete action (e.g. a whole chat). */
@@ -176,6 +179,12 @@ interface MetaDao {
 
     @Query("DELETE FROM reminder WHERE smsId = :smsId")
     suspend fun deleteReminder(smsId: Long)
+
+    @Query("UPDATE reminder SET done = 1 WHERE kind = 'DELIVERY' AND done = 0 AND address = :address AND (:orderId IS NULL OR number IS NULL OR number = :orderId)")
+    suspend fun closeDeliveries(address: String, orderId: String?)
+
+    @Query("SELECT COUNT(*) FROM reminder WHERE kind = 'DELIVERY' AND number = :orderId AND done = 0")
+    suspend fun countOrder(orderId: String): Int
 
     @Query("UPDATE reminder SET smsId = :newId, threadId = :threadId WHERE smsId = :oldId")
     suspend fun moveReminder(oldId: Long, newId: Long, threadId: Long)

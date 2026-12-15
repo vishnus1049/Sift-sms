@@ -466,7 +466,26 @@ private val timeOnly = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.EN
 @Composable
 private fun RichCard(m: Message) {
     val card = remember(m.id) {
-        if (m.isMms || MessageClassifier.parseSender(m.address).type != MessageClassifier.SenderType.BUSINESS) return@remember null
+        val sender = MessageClassifier.parseSender(m.address)
+        if (m.isMms || sender.type != MessageClassifier.SenderType.BUSINESS) return@remember null
+        if (m.result.category == Category.OTP) return@remember null
+        Extractors.delivery(m.body, sender.header)?.takeIf { m.result.category != Category.PROMOTION }?.let { d ->
+            val head = (d.merchant ?: "Order") + " · " + d.status.label
+            val sub = listOfNotNull(
+                d.item,
+                d.eta?.let { "Arriving ${Reminders.whenText(it.toEpochDay())} · ${Extractors.pretty(it)}" },
+                d.orderId?.let { "Order $it" },
+            ).joinToString("\n")
+            return@remember Triple("DELIVERY", head, sub)
+        }
+        Extractors.dataUsed(m.body)?.let { pct ->
+            return@remember Triple("DATA", "${Extractors.operatorOf(sender.header, m.body) ?: "Mobile"} data · $pct% used", if (pct >= 100) "Daily high-speed data is over" else "${100 - pct}% of today's data left")
+        }
+        Extractors.recharge(m.body, sender.header)?.let { rc ->
+            val head = "${rc.operator ?: "Mobile"} recharge" + (rc.amount?.let { " · ₹$it" } ?: "")
+            val sub = if (rc.expired) "Plan has expired" else rc.expiry?.let { "Validity ends ${Reminders.whenText(it.toEpochDay())} · ${Extractors.pretty(it)}" }.orEmpty()
+            return@remember Triple("RECHARGE", head, sub)
+        }
         when (m.result.category) {
             Category.BILL -> Extractors.bill(m.body)?.let { b ->
                 val due = b.due?.let { "Due ${Extractors.pretty(it)} · ${Reminders.whenText(it.toEpochDay())}" }

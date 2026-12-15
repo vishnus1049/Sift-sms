@@ -1,0 +1,57 @@
+package app.sift.sms.classify
+
+import app.sift.sms.classify.Extractors.DeliveryStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class RechargeDeliveryTest {
+    private val today = LocalDate.of(2026, 12, 15)
+
+    @Test fun recharge() {
+        val jio = Extractors.recharge("Your current plan on Jio number 98XXXXXX12 will expire on 20-Dec-26. Recharge now with Rs 349 plan to enjoy uninterrupted services.", "JIOINF", today)!!
+        assertEquals("Jio", jio.operator); assertEquals(LocalDate.of(2026, 12, 20), jio.expiry); assertEquals("349", jio.amount)
+
+        val airtel = Extractors.recharge("Your Airtel pack is expiring tomorrow. Recharge now to continue enjoying unlimited calls and data. Click i.airtel.in/recharge", "AIRTEL", today)!!
+        assertEquals("Airtel", airtel.operator); assertEquals(today.plusDays(1), airtel.expiry)
+
+        val vi = Extractors.recharge("Only 3 days left on your Vi pack! Recharge with Rs.299 for 28 days validity.", "VIINFO", today)!!
+        assertEquals("Vi", vi.operator); assertEquals(today.plusDays(3), vi.expiry)
+
+        val gone = Extractors.recharge("Your Jio plan has expired. Recharge now to resume services.", "JIOINF", today)!!
+        assertTrue(gone.expired); assertNull(gone.expiry)
+
+        assertNull(Extractors.recharge("Get 2GB extra data on Rs 449 plan. Recharge today!", "JIOINF", today))
+        assertNull(Extractors.recharge("Your OTP for login is 123456", "JIOINF", today))
+    }
+
+    @Test fun data() {
+        assertEquals(90, Extractors.dataUsed("90% of your daily high speed data quota has been used. Data speed will reduce after 100%."))
+        assertEquals(50, Extractors.dataUsed("You have consumed 50% of your daily data."))
+        assertEquals(100, Extractors.dataUsed("Your daily high speed data quota is exhausted. Internet speed reduced to 64 Kbps."))
+        assertNull(Extractors.dataUsed("Rs 299 plan: 2GB/day data, unlimited calls"))
+    }
+
+    @Test fun deliveries() {
+        val a = Extractors.delivery("Shipped: Your Amazon package with boAt Airdopes 141 will be delivered by Thu, 18 Dec. Track at amzn.in/d/abc", "AMAZON", today)!!
+        assertEquals("Amazon", a.merchant); assertEquals(DeliveryStatus.SHIPPED, a.status); assertEquals(LocalDate.of(2026, 12, 18), a.eta)
+        assertEquals("boAt Airdopes 141", a.item)
+
+        val f = Extractors.delivery("Out for Delivery: Your Flipkart order for Redmi 13C 5G will be delivered today by our Wishmaster.", "FLPKRT", today)!!
+        assertEquals("Flipkart", f.merchant); assertEquals(DeliveryStatus.OUT_FOR_DELIVERY, f.status); assertEquals(today, f.eta)
+        assertEquals("Redmi 13C 5G", f.item)
+
+        val d = Extractors.delivery("Delivered: Your package with Prestige Kettle has been delivered. Rate your experience.", "AMAZON", today)!!
+        assertEquals(DeliveryStatus.DELIVERED, d.status); assertNull(d.eta)
+
+        val c = Extractors.delivery("Your Myntra order 1234567890 has been cancelled. Refund will be processed in 5-7 days.", "MYNTRA", today)!!
+        assertEquals(DeliveryStatus.CANCELLED, c.status)
+
+        val o = Extractors.delivery("Thank you for your order! Order ID OD43219876 placed. Expected delivery by 20 Dec.", "FLPKRT", today)!!
+        assertEquals(DeliveryStatus.ORDERED, o.status); assertEquals(LocalDate.of(2026, 12, 20), o.eta); assertEquals("OD43219876", o.orderId)
+
+        assertNull(Extractors.delivery("Your HDFC Bank account is debited by Rs 500", "HDFCBK", today))
+    }
+}

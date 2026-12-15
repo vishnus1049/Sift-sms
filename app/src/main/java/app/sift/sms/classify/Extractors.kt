@@ -320,6 +320,130 @@ object Extractors {
         }
     }
 
+    // ------------------------------------------------------------------ prepaid recharge / data
+
+    data class RechargeInfo(val operator: String?, val expiry: LocalDate?, val expired: Boolean, val amount: String?)
+
+    private val OPERATORS = listOf(
+        Regex("""\bjio\b""", RegexOption.IGNORE_CASE) to "Jio",
+        Regex("""\bairtel\b""", RegexOption.IGNORE_CASE) to "Airtel",
+        Regex("""\bvi\b|vodafone|\bidea\b""", RegexOption.IGNORE_CASE) to "Vi",
+        Regex("""\bbsnl\b""", RegexOption.IGNORE_CASE) to "BSNL",
+    )
+    private val HEADER_OPERATORS = mapOf("JIO" to "Jio", "AIRTEL" to "Airtel", "ARTL" to "Airtel", "VI" to "Vi", "VFCARE" to "Vi", "VK" to "Vi", "BSNL" to "BSNL")
+
+    private val PREPAID = Regex("""\b(?:recharge|plan|pack|validity|prepaid|services?)\b""", RegexOption.IGNORE_CASE)
+    private val EXPIRY_WORD = Regex("""expir|valid\s*(?:till|upto|up\s*to)|validity\s*(?:ends?|is\s*ending|will\s*end)|plan\s*ends|will\s*end\s*on|last\s*day|discontinu|services?\s*will\s*(?:stop|be\s*(?:stopped|barred|suspended))""", RegexOption.IGNORE_CASE)
+    private val EXPIRED = Regex("""\b(?:has|have)\s*(?:been\s*)?expired\b|\bexpired\s*(?:on|yesterday)\b""", RegexOption.IGNORE_CASE)
+    private val REL_DAY = Regex("""(?:expir\w*|ends?|ending|valid(?:ity)?\s*(?:for|ends?)?|last)\s*(?:on\s*)?(today|tonight|tomorrow|in\s*(\d{1,2})\s*days?)""", RegexOption.IGNORE_CASE)
+    private val DAYS_LEFT = Regex("""(\d{1,2})\s*days?\s*(?:left|remaining|to\s*go)""", RegexOption.IGNORE_CASE)
+    private val PLAN_AMOUNT = Regex("""(?:recharge|plan|pack)\s*(?:of|with|@|for|:)?\s*(?:rs\.?|inr|₹)\s*(\d{2,5})|(?:rs\.?|inr|₹)\s*(\d{2,5})\s*(?:plan|pack|recharge)""", RegexOption.IGNORE_CASE)
+
+    fun operatorOf(header: String?, text: String): String? {
+        header?.uppercase()?.let { h -> HEADER_OPERATORS.entries.firstOrNull { h.startsWith(it.key) }?.let { return it.value } }
+        return OPERATORS.firstOrNull { it.first.containsMatchIn(text) }?.second
+    }
+
+    /** Prepaid validity reminder: "Your Jio plan expires on 28-Dec-26", "Airtel pack expiring tomorrow", "2 days left". */
+    fun recharge(text: String, header: String? = null, today: LocalDate = LocalDate.now()): RechargeInfo? {
+        if (!PREPAID.containsMatchIn(text)) return null
+        val operator = operatorOf(header, text)
+        val expired = EXPIRED.containsMatchIn(text)
+        if (!expired && !EXPIRY_WORD.containsMatchIn(text) && !DAYS_LEFT.containsMatchIn(text)) return null
+        if (operator == null && !Regex("""\b(?:mobile|number|sim|prepaid)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) return null
+        val rel = REL_DAY.find(text)?.let { m ->
+            when {
+                m.groupValues[1].lowercase().startsWith("to") && m.groupValues[1].lowercase() != "tomorrow" -> today
+                m.groupValues[1].equals("tomorrow", true) -> today.plusDays(1)
+                m.groupValues[2].isNotEmpty() -> today.plusDays(m.groupValues[2].toLong())
+                else -> null
+            }
+        } ?: DAYS_LEFT.find(text)?.let { today.plusDays(it.groupValues[1].toLong()) }
+        val expiry = if (expired) null else dueDate(text, today) ?: rel ?: allDates(text, today).firstOrNull { !it.date.isBefore(today) }?.date
+        if (!expired && expiry == null) return null
+        val amount = PLAN_AMOUNT.find(text)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }
+        return RechargeInfo(operator, expiry, expired, amount)
+    }
+
+    private val DATA_USED = Regex(
+        """(\d{2,3})\s*%\s*(?:of\s*)?(?:your\s*)?(?:daily\s*|day's\s*)?(?:high[\s-]*speed\s*)?(?:4g\s*|5g\s*)?data(?:\s*(?:quota|limit|benefit|balance))?\s*(?:has\s*been\s*|is\s*|was\s*)?(?:used|consumed|utili[sz]ed|exhausted)|""" +
+            """(?:used|consumed|utili[sz]ed)\s*(\d{2,3})\s*%\s*(?:of\s*)?(?:your\s*)?(?:daily\s*)?(?:high[\s-]*speed\s*)?data""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val DATA_DONE = Regex("""(?:daily\s*)?(?:high[\s-]*speed\s*)?data\s*(?:quota|limit|benefit)?\s*(?:has\s*been\s*|is\s*)?(?:exhausted|fully\s*used|over)""", RegexOption.IGNORE_CASE)
+
+    /** Percent of data used from operator alerts ("90% of your daily data quota used"), 100 when exhausted. */
+    fun dataUsed(text: String): Int? {
+        DATA_USED.find(text)?.let { m -> return (m.groupValues[1].ifEmpty { m.groupValues[2] }).toIntOrNull()?.takeIf { it in 1..100 } }
+        return if (DATA_DONE.containsMatchIn(text)) 100 else null
+    }
+
+    // ------------------------------------------------------------------ deliveries
+
+    enum class DeliveryStatus(val label: String) {
+        ORDERED("Order placed"), SHIPPED("Shipped"), OUT_FOR_DELIVERY("Out for delivery"), DELIVERED("Delivered"), CANCELLED("Cancelled"), RETURNED("Returned")
+    }
+
+    data class DeliveryInfo(val merchant: String?, val status: DeliveryStatus, val item: String?, val eta: LocalDate?, val orderId: String?)
+
+    private val MERCHANTS = mapOf(
+        "AMAZON" to "Amazon", "AMZN" to "Amazon", "FLPKRT" to "Flipkart", "FLIPKT" to "Flipkart", "FKRT" to "Flipkart", "MYNTRA" to "Myntra",
+        "MEESHO" to "Meesho", "AJIO" to "AJIO", "NYKAA" to "Nykaa", "SWIGGY" to "Swiggy", "ZOMATO" to "Zomato", "BLINKT" to "Blinkit",
+        "BBASKT" to "BigBasket", "DLHVRY" to "Delhivery", "DELHVY" to "Delhivery", "BLUDRT" to "Blue Dart", "BLUEDT" to "Blue Dart",
+        "EKART" to "Ekart", "EKARTL" to "Ekart", "XPRESB" to "Xpressbees", "XPSBEE" to "Xpressbees", "SHDWFX" to "Shadowfax", "DTDC" to "DTDC",
+        "INPOST" to "India Post", "IPOST" to "India Post", "ECOMEX" to "Ecom Express", "TATACQ" to "Tata CLiQ", "CROMA" to "Croma", "JIOMRT" to "JioMart",
+    )
+    private val MERCHANT_WORDS = Regex("""\b(amazon|flipkart|myntra|meesho|ajio|nykaa|delhivery|blue\s*dart|ekart|xpressbees|shadowfax|dtdc|india\s*post|ecom\s*express|jiomart|croma|tata\s*cliq)\b""", RegexOption.IGNORE_CASE)
+    private val SHIPMENT_WORDS = Regex("""\b(?:order|package|parcel|shipment|consignment|awb|tracking|item)\b""", RegexOption.IGNORE_CASE)
+    private val ST_CANCEL = Regex("""\b(?:order|item|shipment)[^.]{0,40}?\b(?:has\s*been\s*|is\s*|was\s*)?cancell?ed\b""", RegexOption.IGNORE_CASE)
+    private val ST_RETURN = Regex("""\b(?:return|refund)\b[^.]{0,30}?\b(?:picked\s*up|initiated|received|processed)\b|\bhas\s*been\s*returned\b""", RegexOption.IGNORE_CASE)
+    private val ST_OFD = Regex("""out\s*for\s*delivery""", RegexOption.IGNORE_CASE)
+    private val ST_DELIVERED = Regex("""\b(?:has\s*been|was|got|is|successfully)\s*delivered\b|^\s*delivered\b|\bdelivered\s*(?:to|on|at|successfully)\b""", RegexOption.IGNORE_CASE)
+    private val ST_SHIPPED = Regex("""\b(?:shipped|dispatched|in\s*transit|on\s*(?:its|the)\s*way|picked\s*up\s*by\s*courier|handed\s*over\s*to)\b""", RegexOption.IGNORE_CASE)
+    private val ST_ORDERED = Regex("""\border\s*(?:#\s*\S+\s*)?(?:has\s*been\s*|is\s*)?(?:placed|confirmed|received)\b|\bthank(?:s|\s*you)\s*for\s*(?:your\s*)?(?:order|shopping)""", RegexOption.IGNORE_CASE)
+    private val ETA_REL = Regex("""(?:arriv\w*|deliver\w*|expected|reach\w*|by)\s*(?:by\s*|on\s*)?(today|tomorrow)""", RegexOption.IGNORE_CASE)
+    private val ETA_KEY = Regex("""arriv\w*|expected|deliver(?:y|ed)?\s*by|delivery\s*(?:date|on)|will\s*be\s*delivered|\bby\b|\beta\b""", RegexOption.IGNORE_CASE)
+    private val ITEM = Regex("""(?:order|package|shipment|parcel)\s*(?:for|of|containing|with)\s*([^.,\n]{3,48}?)(?:\s+(?:has|is|was|will|worth|from|and|of)\b|[.,\n]|\s*$)""", RegexOption.IGNORE_CASE)
+    private val ITEM_YOUR = Regex("""^(?:yay!?\s*)?your\s+([A-Za-z0-9][^.,\n]{2,44}?)\s+(?:has\s*been|is|was|will\s*be)\s+(?:shipped|dispatched|delivered|out\s*for)""", RegexOption.IGNORE_CASE)
+    private val ORDER_ID = Regex("""\b(?:order|awb|tracking)\s*(?:id|no\.?|number|#)?\s*[:#-]?\s*([A-Z0-9][A-Z0-9-]{5,24})\b""", RegexOption.IGNORE_CASE)
+
+    fun merchantOf(header: String?, text: String): String? {
+        header?.uppercase()?.let { h -> MERCHANTS.entries.firstOrNull { h.startsWith(it.key) }?.let { return it.value } }
+        return MERCHANT_WORDS.find(text)?.value?.let { w ->
+            MERCHANTS.values.firstOrNull { it.replace(" ", "").equals(w.replace(" ", ""), true) } ?: w.replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    /** Order / shipment updates from shops and couriers. */
+    fun delivery(text: String, header: String? = null, today: LocalDate = LocalDate.now()): DeliveryInfo? {
+        val merchant = merchantOf(header, text)
+        if (merchant == null && !SHIPMENT_WORDS.containsMatchIn(text)) return null
+        if (!SHIPMENT_WORDS.containsMatchIn(text) && header == null) return null
+        val status = when {
+            ST_CANCEL.containsMatchIn(text) -> DeliveryStatus.CANCELLED
+            ST_RETURN.containsMatchIn(text) -> DeliveryStatus.RETURNED
+            ST_OFD.containsMatchIn(text) -> DeliveryStatus.OUT_FOR_DELIVERY
+            ST_DELIVERED.containsMatchIn(text) -> DeliveryStatus.DELIVERED
+            ST_SHIPPED.containsMatchIn(text) -> DeliveryStatus.SHIPPED
+            ST_ORDERED.containsMatchIn(text) -> DeliveryStatus.ORDERED
+            else -> return null
+        }
+        if (merchant == null && !Regex("""\b(?:order|package|parcel|shipment)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) return null
+        val eta = when (status) {
+            DeliveryStatus.OUT_FOR_DELIVERY -> today
+            DeliveryStatus.DELIVERED, DeliveryStatus.CANCELLED, DeliveryStatus.RETURNED -> null
+            else -> ETA_REL.find(text)?.let { if (it.groupValues[1].equals("today", true)) today else today.plusDays(1) }
+                ?: run {
+                    val keys = ETA_KEY.findAll(text).map { it.range.last }.toList()
+                    allDates(text, today).firstOrNull { d -> !d.date.isBefore(today) && keys.any { it <= d.start && d.start - it <= 30 } }?.date
+                }
+        }
+        val item = (ITEM.find(text)?.groupValues?.get(1) ?: ITEM_YOUR.find(text)?.groupValues?.get(1))
+            ?.trim()?.trimEnd('.', ',')?.takeIf { i -> !Regex("""^(?:order|package|shipment|item|parcel)\b""", RegexOption.IGNORE_CASE).containsMatchIn(i) && i.length >= 3 }
+        val orderId = ORDER_ID.find(text)?.groupValues?.get(1)?.takeIf { id -> id.any { it.isDigit() } }
+        return DeliveryInfo(merchant, status, item, eta, orderId)
+    }
+
     fun pretty(d: LocalDate): String =
         "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${d.year}"
 }

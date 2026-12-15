@@ -18,6 +18,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Flight
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material3.FilledTonalButton
@@ -53,6 +56,9 @@ fun reminderIcon(kind: String): ImageVector = when (kind) {
     "TRAIN" -> Icons.Default.Train
     "FLIGHT" -> Icons.Default.Flight
     "BUS" -> Icons.Default.DirectionsBus
+    "RECHARGE" -> Icons.Default.PhoneAndroid
+    "DELIVERY" -> Icons.Default.LocalShipping
+    "DATA" -> Icons.Default.DataUsage
     else -> Icons.AutoMirrored.Filled.ReceiptLong
 }
 
@@ -78,19 +84,24 @@ fun UpcomingScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> 
 fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifier = Modifier) {
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
     val past by vm.pastReminders.collectAsStateWithLifecycle()
-    val bills = upcoming.filter { it.isBill }
-    val trips = upcoming.filter { !it.isBill }
+    val bills = upcoming.filter { it.isBill || it.isRecharge }
+    val deliveries = upcoming.filter { it.isDelivery }
+    val trips = upcoming.filter { it.isTrip }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             if (upcoming.isEmpty()) item {
                 Text(
-                    "Nothing coming up. Bill due dates (cards, EMIs, electricity, mobile, broadband) and train, flight " +
-                        "and bus bookings from your SMS appear here automatically, with reminders.",
+                    "Nothing coming up. Bill due dates (cards, EMIs, electricity, broadband), prepaid recharge expiry, " +
+                        "Amazon/Flipkart deliveries and train, flight and bus bookings from your SMS appear here automatically.",
                     Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (bills.isNotEmpty()) {
-                item { SectionLabel("Bills due") }
+                item { SectionLabel("Bills & recharges") }
                 itemsIndexed(bills, key = { _, r -> r.smsId }) { i, r -> ReminderRow(r, i, bills.size, vm, openThread) }
+            }
+            if (deliveries.isNotEmpty()) {
+                item { SectionLabel("Deliveries") }
+                itemsIndexed(deliveries, key = { _, r -> r.smsId }) { i, r -> ReminderRow(r, i, deliveries.size, vm, openThread) }
             }
             if (trips.isNotEmpty()) {
                 item { SectionLabel("Trips") }
@@ -129,15 +140,20 @@ private fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel, 
             )
             val dateLine = r.dueEpochDay?.let { d ->
                 val pretty = Extractors.pretty(LocalDate.ofEpochDay(d))
-                if (r.isBill) "Due $pretty (${Reminders.whenText(d)})" else "$pretty${r.time?.let { " · $it" } ?: ""} (${Reminders.whenText(d)})"
+                if (r.isBill) "Due $pretty (${Reminders.whenText(d)})"
+                else if (r.isRecharge) "Validity ends $pretty (${Reminders.whenText(d)})"
+                else if (r.isDelivery) "${r.minDue ?: "Arriving"} · arriving ${Reminders.whenText(d)}"
+                else "$pretty${r.time?.let { " · $it" } ?: ""} (${Reminders.whenText(d)})"
             }.orEmpty()
             Text(dateLine, fontSize = 13.sp, color = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (urgent) FontWeight.SemiBold else FontWeight.Normal)
             val extra = if (r.isBill) r.minDue?.let { "Minimum due ₹$it" }
+            else if (r.isRecharge) null
+            else if (r.isDelivery) listOfNotNull(r.route, r.number?.let { "Order $it" }).joinToString(" · ").ifEmpty { null }
             else listOfNotNull(r.route, r.seat?.let { "Seat $it" }, r.pnr?.let { "PNR $it" }).joinToString(" · ").ifEmpty { null }
             extra?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Spacer(Modifier.width(8.dp))
-        if (!past) FilledTonalButton(onClick = { vm.setReminderDone(r.smsId, true) }) { Text(if (r.isBill) "Paid" else "Done") }
+        if (!past) FilledTonalButton(onClick = { vm.setReminderDone(r.smsId, true) }) { Text(if (r.isBill) "Paid" else if (r.isRecharge) "Recharged" else if (r.isDelivery) "Received" else "Done") }
         else if (r.done) TextButton(onClick = { vm.setReminderDone(r.smsId, false) }) { Text("Undo") }
     }
 }
