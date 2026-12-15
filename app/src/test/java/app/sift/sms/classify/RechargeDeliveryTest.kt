@@ -60,3 +60,20 @@ class RechargeDeliveryTest {
         assertNull(Extractors.delivery("Your HDFC Bank account is debited by Rs 500", "HDFCBK", today))
     }
 }
+
+class MandateTest {
+    private val today = java.time.LocalDate.of(2026, 12, 15)
+
+    @org.junit.Test fun mandates() {
+        val hdfc = Extractors.mandate("E-Mandate!\nRs.179.00 will be deducted on 17/12/26, 00:00:00\nFor Spotify India mandate\nUMN 4d0e14b7aef2491a85d5ad22b1123024@apl\nMaintain Balance\n-HDFC Bank", today)!!
+        org.junit.Assert.assertEquals(179.0, hdfc.amount); org.junit.Assert.assertEquals(java.time.LocalDate.of(2026, 12, 17), hdfc.date)
+        org.junit.Assert.assertEquals("Spotify India", hdfc.merchant); org.junit.Assert.assertEquals(false, hdfc.viaUpi)
+
+        val axis = Extractors.mandate("For the upcoming mandate set for 17-12-26, your account will be debited with INR 179.00 towards Spotify India for the MERCHANTMANDATE, null. If mandate is paused the execution for the same will not happen - Axis Bank", today)!!
+        org.junit.Assert.assertEquals(179.0, axis.amount); org.junit.Assert.assertEquals(java.time.LocalDate.of(2026, 12, 17), axis.date)
+        org.junit.Assert.assertEquals("Spotify India", axis.merchant); org.junit.Assert.assertEquals(true, axis.viaUpi)
+
+        org.junit.Assert.assertNull(Extractors.mandate("Spent Rs.2720.31 From HDFC Bank Card x1303 At Alibaba.com On 2026-12-11", today))
+        org.junit.Assert.assertNull(Extractors.mandate("Rs.179.00 debited for Spotify India mandate UMN abc@apl on 17-12-26", today))
+    }
+}

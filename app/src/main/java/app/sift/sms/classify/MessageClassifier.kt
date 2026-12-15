@@ -58,7 +58,8 @@ object MessageClassifier {
     enum class Tab { PERSONAL, TRANSACTIONS, PROMOTIONS }
 
     /** PENDING = refund/credit initiated or in process, not yet in the account. */
-    enum class Direction { DEBIT, CREDIT, PENDING }
+    /** PENDING = refund in process; SCHEDULED = autopay / e-mandate that will be debited later. */
+    enum class Direction { DEBIT, CREDIT, PENDING, SCHEDULED }
 
     /** "refund initiated", "will be credited within 7 days", "is being processed" … */
     val PENDING_MONEY = Regex(
@@ -162,6 +163,7 @@ object MessageClassifier {
         val debitAt = DEBIT.find(body)?.range?.first ?: Int.MAX_VALUE
         val creditAt = CREDIT.find(body)?.range?.first ?: Int.MAX_VALUE
         val dir = when {
+            Extractors.mandate(body) != null -> Direction.SCHEDULED
             creditAt != Int.MAX_VALUE && debitAt == Int.MAX_VALUE && PENDING_MONEY.containsMatchIn(body) -> Direction.PENDING
             Regex("""\brefund""", RegexOption.IGNORE_CASE).containsMatchIn(body) && PENDING_MONEY.containsMatchIn(body) -> Direction.PENDING
             debitAt == Int.MAX_VALUE && creditAt == Int.MAX_VALUE -> null

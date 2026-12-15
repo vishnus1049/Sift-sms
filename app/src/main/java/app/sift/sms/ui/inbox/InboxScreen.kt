@@ -2,6 +2,7 @@
 
 package app.sift.sms.ui.inbox
 
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AssistChip
 import androidx.compose.material.icons.outlined.FileDownload
@@ -971,6 +972,7 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
     var query by rememberSaveable { mutableStateOf("") }
     val cardIds = remember(f) { f.cards.map { it.smsId }.toSet() }
     val bills = upcoming.filter { (it.isBill || it.isRecharge) && it.smsId !in cardIds }
+    val autopays = upcoming.filter { it.isAutopay }
     val dueCards = f.cards.count { !it.paid }
     val openTxn: (Txn) -> Unit = { t -> PendingFocus.set(t.threadId, t.smsId); openThread(t.threadId) }
 
@@ -981,7 +983,7 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
             modifier = Modifier.padding(bottom = 8.dp),
         ) {
             items(FIN_TABS.size) { i ->
-                PillTab(FIN_TABS[i], selected = tab == i, dot = i == 3 && (dueCards > 0 || bills.any { Reminders.daysUntil(it.dueEpochDay ?: 0) in 0..3 })) { tab = i }
+                PillTab(FIN_TABS[i], selected = tab == i, dot = i == 3 && (dueCards > 0 || (bills + autopays).any { Reminders.daysUntil(it.dueEpochDay ?: 0) in 0..3 })) { tab = i }
             }
         }
         when (tab) {
@@ -1006,8 +1008,23 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
                 }
             }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-                if (f.cards.isEmpty() && bills.isEmpty()) item {
-                    EmptyState(Art.REMINDERS, "No bills due", "Credit card statements, EMIs, utility bills and recharge expiry from your SMS show here.")
+                if (autopays.isNotEmpty()) {
+                    item { FinSectionTitle("Upcoming autopay") }
+                    itemsIndexed(autopays, key = { _, r -> "a" + r.smsId }) { i, r -> ReminderRow(r, i, autopays.size, vm, openThread) }
+                }
+                if (f.subscriptions.isNotEmpty()) {
+                    item {
+                        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Subscriptions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Text("≈ ${rupees(f.subscriptions.sumOf { it.amount })} / month", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    items(f.subscriptions, key = { "s" + it.merchant + it.smsId }) { sub ->
+                        SubscriptionRow(sub) { PendingFocus.set(sub.threadId, sub.smsId); openThread(sub.threadId) }
+                    }
+                }
+                if (f.cards.isEmpty() && bills.isEmpty() && autopays.isEmpty() && f.subscriptions.isEmpty()) item {
+                    EmptyState(Art.REMINDERS, "No bills due", "Autopays, subscriptions, credit card statements, EMIs, utility bills and recharge expiry from your SMS show here.")
                 }
                 if (f.cards.isNotEmpty()) {
                     item { FinSectionTitle("Credit card bills") }
@@ -1021,6 +1038,25 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SubscriptionRow(sub: app.sift.sms.data.Subscription, onClick: () -> Unit) {
+    val next = LocalDate.ofEpochDay(sub.nextEpochDay)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(42.dp).background(Color(0xFF1E88E5).copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Autorenew, null, tint = Color(0xFF1E88E5))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(sub.merchant, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "Next ~${app.sift.sms.classify.Extractors.pretty(next).substringBeforeLast(" ")}" + if (sub.viaMandate) " · Autopay" else " · Monthly",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(rupees(sub.amount), fontWeight = FontWeight.SemiBold)
     }
 }
 

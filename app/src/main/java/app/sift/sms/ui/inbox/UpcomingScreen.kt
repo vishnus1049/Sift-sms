@@ -2,6 +2,7 @@
 
 package app.sift.sms.ui.inbox
 
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,7 @@ fun reminderIcon(kind: String): ImageVector = when (kind) {
     "DELIVERY" -> Icons.Default.LocalShipping
     "DATA" -> Icons.Default.DataUsage
     "CUSTOM" -> Icons.Default.Alarm
+    "AUTOPAY" -> Icons.Default.Autorenew
     else -> Icons.AutoMirrored.Filled.ReceiptLong
 }
 
@@ -102,6 +104,7 @@ fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifi
     val past by vm.pastReminders.collectAsStateWithLifecycle()
     val mine = upcoming.filter { it.isCustom }
     val bills = upcoming.filter { it.isBill || it.isRecharge }
+    val autopays = upcoming.filter { it.isAutopay }
     val deliveries = upcoming.filter { it.isDelivery }
     val trips = upcoming.filter { it.isTrip }
     val showUpcoming = history != true
@@ -114,7 +117,7 @@ fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifi
                     "Bill due dates, recharge expiry, deliveries and trips from your SMS appear here automatically. Tap + to add your own.",
                 )
             }
-            listOf("My reminders" to mine, "Bills & recharges" to bills, "Deliveries" to deliveries, "Trips" to trips)
+            listOf("My reminders" to mine, "Autopay & subscriptions" to autopays, "Bills & recharges" to bills, "Deliveries" to deliveries, "Trips" to trips)
                 .filter { it.second.isNotEmpty() }.forEach { (label, list) ->
                     item(key = "s$label") { SectionLabel(label) }
                     itemsIndexed(list, key = { _, r -> r.smsId }) { i, r -> ReminderRow(r, i, list.size, vm, openThread) }
@@ -203,7 +206,8 @@ internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel,
             )
             val dateLine = r.dueEpochDay?.let { d ->
                 val pretty = Extractors.pretty(LocalDate.ofEpochDay(d))
-                if (r.isBill) "Due $pretty (${Reminders.whenText(d)})"
+                if (r.isAutopay) "Debits $pretty (${Reminders.whenText(d)})"
+                else if (r.isBill) "Due $pretty (${Reminders.whenText(d)})"
                 else if (r.isRecharge) "Validity ends $pretty (${Reminders.whenText(d)})"
                 else if (r.isDelivery) "${r.minDue ?: "Arriving"} · arriving ${Reminders.whenText(d)}"
                 else "$pretty${r.time?.let { " · $it" } ?: ""} (${Reminders.whenText(d)})"
@@ -212,12 +216,13 @@ internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel,
             val extra = if (r.isBill) r.minDue?.let { "Minimum due ₹$it" }
             else if (r.isRecharge) null
             else if (r.isCustom) r.route
+            else if (r.isAutopay) listOfNotNull("Mandate (recurring payment)", r.number).joinToString(" · ")
             else if (r.isDelivery) listOfNotNull(r.route, r.number?.let { "Order $it" }).joinToString(" · ").ifEmpty { null }
             else listOfNotNull(r.route, r.seat?.let { "Seat $it" }, r.pnr?.let { "PNR $it" }).joinToString(" · ").ifEmpty { null }
             extra?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Spacer(Modifier.width(8.dp))
-        if (!past) FilledTonalButton(onClick = { vm.setReminderDone(r.smsId, true) }) { Text(if (r.isBill) "Paid" else if (r.isRecharge) "Recharged" else if (r.isDelivery) "Received" else "Done") }
+        if (!past) FilledTonalButton(onClick = { vm.setReminderDone(r.smsId, true) }) { Text(if (r.isBill || r.isAutopay) "Paid" else if (r.isRecharge) "Recharged" else if (r.isDelivery) "Received" else "Done") }
         else if (r.done) TextButton(onClick = { vm.setReminderDone(r.smsId, false) }) { Text("Undo") }
     }
 }

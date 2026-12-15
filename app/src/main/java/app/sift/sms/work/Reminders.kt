@@ -38,6 +38,9 @@ object Reminders {
 
     fun prettyHeader(h: String): String = Extractors.prettyHeader(h)
 
+    private fun amountText(v: Double): String =
+        if (v % 1.0 == 0.0) v.toLong().toString() else String.format(java.util.Locale.ENGLISH, "%.2f", v)
+
     /** Extracts a reminder from one SMS (if any), stores it and schedules notifications. */
     suspend fun process(
         context: Context, smsId: Long, threadId: Long, address: String, body: String, receivedAt: Long,
@@ -50,6 +53,45 @@ object Reminders {
         if (result.category == Category.OTP) return null
         // "tomorrow" / "in 3 days" count from the day the SMS arrived, not from today.
         val msgDay = Instant.ofEpochMilli(receivedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+
+        // Autopay / e-mandate notice → reminder (two banks can announce the same one: merge them)
+        Extractors.mandate(body, msgDay)?.let { m ->
+            val due = m.date ?: return null
+            if (due.isBefore(today)) return null
+            val amt = amountText(m.amount)
+            val bank = sender.header?.let { prettyHeader(it) } ?: address
+            val part = if (m.viaUpi) "UPI via ${bank.removeSuffix(" Bank")}" else "$bank account" + (m.accountTail?.let { " ••$it" } ?: "")
+            val existing = dao.autopayOn(due.toEpochDay(), amt)
+            if (existing != null) {
+                val parts = (existing.number.orEmpty().split(" · ") + part).filter { it.isNotBlank() }.distinct()
+                    .sortedBy { if (it.startsWith("UPI")) 1 else 0 }
+                val merged = existing.copy(
+                    number = parts.joinToString(" · "),
+                    route = existing.route ?: m.merchant,
+                    // Open the paying bank's chat, not the UPI app bank's.
+                    threadId = if (!m.viaUpi) threadId else existing.threadId,
+                    address = if (!m.viaUpi) address else existing.address,
+                )
+                if (merged != existing) { dao.deleteReminder(existing.smsId); dao.insertReminder(merged) }
+                return null
+            }
+            val r = Reminder(
+                smsId, threadId, address, "AUTOPAY", "${m.merchant ?: "Autopay"} autopay",
+                amt, null, due.toEpochDay(), null, part, null, m.merchant, null, receivedAt, false,
+            )
+            if (dao.insertReminder(r) == -1L) return null
+            schedule(context, r)
+            return r
+        }
+
+        // The real debit for an announced autopay: mark it paid.
+        if (result.category == Category.TRANSACTION) {
+            Extractors.transaction(body)?.takeIf { it.debit }?.let { t ->
+                dao.openAutopays(msgDay.minusDays(3).toEpochDay(), msgDay.plusDays(3).toEpochDay())
+                    .firstOrNull { it.amount?.toDoubleOrNull()?.let { a -> kotlin.math.abs(a - t.amount) < 0.01 } == true }
+                    ?.let { dao.setDone(it.smsId, true); cancel(context, it.smsId) }
+            }
+        }
 
         // Orders & shipments
         Extractors.delivery(body, sender.header, msgDay)?.takeIf { result.category != Category.PROMOTION }?.let { d ->
@@ -171,6 +213,8 @@ object Reminders {
         val triggers = if (r.isBill || r.isRecharge) listOf(
             at(day.minusDays(2), LocalTime.of(9, 0)) to "early",
             at(day, LocalTime.of(9, 0)) to "due",
+        ) else if (r.isAutopay) listOf(
+            at(day.minusDays(1), LocalTime.of(19, 0)) to "eve",
         ) else if (r.isCustom) listOf(
             at(day, parseTime(r.time) ?: LocalTime.of(9, 0)) to "due",
         ) else if (r.isDelivery) listOf(
@@ -219,7 +263,10 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val day = r.dueEpochDay ?: return Result.success()
         val title: String
         val text: String
-        if (r.isCustom) {
+        if (r.isAutopay) {
+            title = "${r.route ?: "Autopay"} · ₹${r.amount} debits ${Reminders.whenText(day)}"
+            text = listOfNotNull("Mandate (recurring payment)", r.number).joinToString(" · ")
+        } else if (r.isCustom) {
             title = r.title
             text = listOfNotNull(r.time?.let { "Today at $it" } ?: "Today", r.route).joinToString(" · ")
         } else if (r.isRecharge) {

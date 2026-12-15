@@ -90,9 +90,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun runBackfill(force: Boolean) {
         val sp = getApplication<Application>().getSharedPreferences("sift_state", Application.MODE_PRIVATE)
         // One-off after the rule update: drop JioTune-style "recharge" reminders and fix wrong dates.
-        if (sp.getInt("reminderRules", 0) < 2) {
+        if (sp.getInt("reminderRules", 0) < 3) {
             runCatching { Reminders.revalidate(getApplication()) }
-            sp.edit().putInt("reminderRules", 2).apply()
+            sp.edit().putInt("reminderRules", 3).putLong("lastBackfill", 0).apply() // re-scan for autopay notices
         }
         val last = sp.getLong("lastBackfill", 0)
         if (!force && System.currentTimeMillis() - last < 12 * 3_600_000L) return

@@ -71,6 +71,8 @@ data class Reminder(
     val isTrip: Boolean get() = kind == "TRAIN" || kind == "FLIGHT" || kind == "BUS"
     /** Added by hand from the + button (not from an SMS). */
     val isCustom: Boolean get() = kind == "CUSTOM"
+    /** Autopay / e-mandate debit announced in advance. [route] = merchant, [number] = which bank(s). */
+    val isAutopay: Boolean get() = kind == "AUTOPAY"
 }
 
 /** A deleted SMS kept for [BIN_DAYS] days so it can be restored. [batch] groups one delete action (e.g. a whole chat). */
@@ -163,6 +165,12 @@ interface MetaDao {
 
     @Query("SELECT * FROM reminder WHERE (done = 1 OR dueEpochDay < :fromDay) AND dueEpochDay >= :sinceDay ORDER BY dueEpochDay DESC LIMIT 300")
     fun recentPast(fromDay: Long, sinceDay: Long): Flow<List<Reminder>>
+
+    @Query("SELECT * FROM reminder WHERE kind = 'AUTOPAY' AND dueEpochDay = :day AND amount = :amount LIMIT 1")
+    suspend fun autopayOn(day: Long, amount: String): Reminder?
+
+    @Query("SELECT * FROM reminder WHERE kind = 'AUTOPAY' AND done = 0 AND dueEpochDay BETWEEN :from AND :to")
+    suspend fun openAutopays(from: Long, to: Long): List<Reminder>
 
     @Query("SELECT * FROM reminder WHERE done = 0")
     suspend fun openReminders(): List<Reminder>

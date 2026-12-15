@@ -116,6 +116,13 @@ object Notifier {
             NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(context, threadId, address, title, body, result.otp, smsId, copied = false, hideOnLock = hideOtpOnLock))
             return
         }
+        if (scam == null && tab != Tab.PERSONAL) {
+            Extractors.mandate(body)?.let { m ->
+                @Suppress("MissingPermission")
+                NotificationManagerCompat.from(context).notify(threadId.toInt(), buildMandate(context, threadId, title, body, m, smsId))
+                return
+            }
+        }
         if (scam == null && tab != Tab.PERSONAL && result.category != Category.PROMOTION) {
             val header = app.sift.sms.classify.MessageClassifier.parseSender(address).header
             Extractors.delivery(body, header)?.let { d ->
@@ -196,6 +203,48 @@ object Notifier {
         }
         @Suppress("MissingPermission")
         NotificationManagerCompat.from(context).notify(threadId.toInt(), b.build())
+    }
+
+    /** Autopay / e-mandate notice: blue amount, "Mandate (recurring payment)", merchant · date · bank. */
+    private fun buildMandate(
+        context: Context, threadId: Long, title: String, body: String, m: Extractors.MandateInfo, smsId: Long?,
+    ): android.app.Notification {
+        val blue = 0xFF1E88E5.toInt()
+        val bank = Extractors.prettyHeader(title).removeSuffix(" Bank")
+        val whenText = m.date?.let { java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH).format(it) }
+        val sub = listOfNotNull(
+            m.merchant,
+            whenText?.let { "on $it" },
+            if (m.viaUpi) "UPI via $bank" else "from $bank" + (m.accountTail?.let { " XX$it" } ?: ""),
+        ).joinToString(" · ")
+        fun views(expanded: Boolean) = RemoteViews(context.packageName, R.layout.notif_txn).apply {
+            setTextViewText(R.id.tx_amount, inr(m.amount).replace("₹", "₹ "))
+            setTextColor(R.id.tx_amount, blue)
+            setTextViewText(R.id.tx_title, "Mandate (recurring payment)")
+            setTextViewText(R.id.tx_sub, sub)
+            if (expanded) {
+                setTextViewText(R.id.tx_body, body)
+                setViewVisibility(R.id.tx_body, android.view.View.VISIBLE)
+            }
+        }
+        val heading = SpannableStringBuilder().apply {
+            append("↻ " + inr(m.amount), ForegroundColorSpan(blue), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append("  Autopay")
+        }
+        return NotificationCompat.Builder(context, CH_TXN)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(heading)
+            .setContentText(sub)
+            .setSubText(Extractors.prettyHeader(title))
+            .setContentIntent(openThreadIntent(context, threadId, smsId))
+            .setAutoCancel(true)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(views(false))
+            .setCustomHeadsUpContentView(views(false))
+            .setCustomBigContentView(views(true))
+            .addAction(0, "Mark read", action(context, NotificationActionReceiver.ACTION_MARK_READ, threadId))
+            .build()
     }
 
     private val LINK = Regex("""(https?://\S+|\b(?:[a-z0-9-]+\.)+(?:in|com|co|me|ly|io|app|to|gl)/\S+)""", RegexOption.IGNORE_CASE)

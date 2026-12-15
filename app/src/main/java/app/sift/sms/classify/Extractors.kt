@@ -453,6 +453,38 @@ object Extractors {
         return DeliveryInfo(merchant, status, item, eta, orderId)
     }
 
+    // ------------------------------------------------------------------ mandates / autopay
+
+    /** [viaUpi] = the message came from the UPI app's bank (e.g. Axis for @apl), not the account that pays. */
+    data class MandateInfo(val amount: Double, val date: LocalDate?, val merchant: String?, val viaUpi: Boolean, val accountTail: String?)
+
+    private val MANDATE_WORD = Regex("""e-?\s*mandate|\bmandate\b|merchantmandate|auto\s*-?\s*pay|auto\s*-?\s*debit|standing\s*instruction|\bsi\b|\bnach\b|recurring\s*payment""", RegexOption.IGNORE_CASE)
+    private val MANDATE_FUTURE = Regex("""will\s*be\s*(?:deducted|debited|charged|processed|executed|auto-?debited)|is\s*scheduled|scheduled\s*(?:for|on)|upcoming|due\s*on|pre-?debit""", RegexOption.IGNORE_CASE)
+    private val MANDATE_MERCHANT = listOf(
+        Regex("""\bfor\s+([A-Za-z0-9][A-Za-z0-9 .&'-]{1,40}?)\s+(?:mandate|e-?mandate|autopay|subscription)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\btowards\s+([A-Za-z0-9][A-Za-z0-9 .&'-]{1,40}?)(?:\s+for\b|\s+mandate\b|[.,]|\s*$)""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:to|for)\s+([A-Z][A-Za-z0-9 .&'-]{1,40}?)\s+(?:on|UMN|via)\b"""),
+    )
+    private val MANDATE_DATE_KEY = Regex("""\bon\b|\bfor\b|set\s*for|scheduled|due""", RegexOption.IGNORE_CASE)
+
+    /** Pre-debit notice for an autopay / e-mandate: money that WILL be taken, not yet taken. */
+    fun mandate(text: String, today: LocalDate = LocalDate.now()): MandateInfo? {
+        if (!MANDATE_WORD.containsMatchIn(text) || !MANDATE_FUTURE.containsMatchIn(text)) return null
+        val amount = MONEY_RX.find(text)?.let { money(it.groupValues[1]) }?.takeIf { it > 0 } ?: return null
+        val keys = MANDATE_DATE_KEY.findAll(text).map { it.range.last }.toList()
+        val date = allDates(text, today).let { ds ->
+            ds.firstOrNull { d -> keys.any { it <= d.start && d.start - it <= 25 } } ?: ds.firstOrNull()
+        }?.date
+        val merchant = MANDATE_MERCHANT.asSequence().mapNotNull { it.find(text)?.groupValues?.get(1)?.trim() }
+            .firstOrNull { m -> m.any(Char::isLetter) && !Regex("""^(?:the|your|a/?c|account|rs\.?|inr)\b""", RegexOption.IGNORE_CASE).containsMatchIn(m) }
+            ?.replace(Regex("""\s+"""), " ")
+        // The paying bank asks you to keep money in the account; the UPI-app bank talks about the merchant mandate.
+        val viaUpi = !Regex("""maintain\s*(?:sufficient\s*)?bal|from\s*(?:your\s*)?(?:a/?c|account)\s*(?:no\.?\s*)?[x*]""", RegexOption.IGNORE_CASE).containsMatchIn(text) &&
+            Regex("""merchantmandate|mandate\s*is\s*paused|upcoming\s*mandate|mandate\s*set""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val tail = TAIL.find(text)?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
+        return MandateInfo(amount, date, merchant, viaUpi, tail)
+    }
+
     fun pretty(d: LocalDate): String =
         "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${d.year}"
 }

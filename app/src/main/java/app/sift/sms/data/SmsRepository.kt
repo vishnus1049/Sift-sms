@@ -127,6 +127,18 @@ data class CardBill(
     val paidFromSms: Boolean,
 )
 
+/** A recurring payment seen as an autopay/e-mandate notice or a subscription debit. */
+data class Subscription(
+    val merchant: String,
+    val amount: Double,
+    val lastDate: Long,
+    /** Next expected debit (epoch day). */
+    val nextEpochDay: Long,
+    val viaMandate: Boolean,
+    val threadId: Long,
+    val smsId: Long,
+)
+
 data class FinanceOverview(
     val monthSpent: Double,
     val monthReceived: Double,
@@ -134,6 +146,7 @@ data class FinanceOverview(
     val accounts: List<Account>,
     val txns: List<Txn>,
     val cards: List<CardBill> = emptyList(),
+    val subscriptions: List<Subscription> = emptyList(),
 )
 
 private val OTP_HINT = Regex("""(?<!\d)\d{4,8}(?!\d)""")
@@ -367,7 +380,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 when (money.direction) {
                     MessageClassifier.Direction.DEBIT -> { spent += amt; count++ }
                     MessageClassifier.Direction.CREDIT -> { received += amt; count++ }
-                    MessageClassifier.Direction.PENDING, null -> Unit
+                    MessageClassifier.Direction.PENDING, MessageClassifier.Direction.SCHEDULED, null -> Unit
                 }
             }
         }
@@ -386,6 +399,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         val txns = ArrayList<Txn>()
         val statements = LinkedHashMap<String, CardBill>() // newest statement per card
         val cardPayments = ArrayList<Triple<String, String?, Long>>()
+        val mandates = ArrayList<Subscription>()
         val since60 = System.currentTimeMillis() - 60 * 86_400_000L
         var spent = 0.0
         var received = 0.0
@@ -412,6 +426,17 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                             c.getLong(0), threadId, bank, st.tail, st.totalDue, st.minDue, st.due?.toEpochDay(), date,
                             paid = false, paidFromSms = false,
                         )
+                    }
+                }
+                // Autopay / e-mandate notice: money that WILL be debited. Not a transaction yet.
+                if (category != MessageClassifier.Category.OTP) {
+                    val day = java.time.Instant.ofEpochMilli(date).atZone(zone).toLocalDate()
+                    val m = Extractors.mandate(body, day)
+                    if (m != null) {
+                        mandates += Subscription(
+                            m.merchant ?: bank, m.amount, date, (m.date ?: day).toEpochDay(), true, threadId, c.getLong(0),
+                        )
+                        continue
                     }
                 }
                 if (category != MessageClassifier.Category.TRANSACTION) continue
@@ -465,7 +490,26 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             if (a == null) accounts[key] = Account(key, st.bank, st.tail, true, null, false, 0L, st.statementAt, st.threadId, isCredit = true)
             else if (!a.isCredit) accounts[key] = a.copy(isCard = true, isCredit = true)
         }
-        FinanceOverview(spent, received, lastSpent, accounts.values.toList(), txns, cards)
+        FinanceOverview(spent, received, lastSpent, accounts.values.toList(), txns, cards, subscriptions(mandates, txns))
+    }
+
+    /** Recurring payments: autopay notices plus subscription debits, one row per merchant. */
+    private fun subscriptions(mandates: List<Subscription>, txns: List<Txn>): List<Subscription> {
+        fun key(s: String) = s.lowercase().replace(Regex("[^a-z]"), "").removeSuffix("india").take(14)
+        val today = java.time.LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        val fromDebits = txns.filter { it.debit && it.category == Categories.SUBS && it.merchant != null }.map { t ->
+            val d = java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()
+            Subscription(t.merchant!!, t.amount, t.date, d.plusMonths(1).toEpochDay(), false, t.threadId, t.smsId)
+        }
+        return (mandates + fromDebits).groupBy { key(it.merchant) }.filterKeys { it.isNotEmpty() }.values.map { list ->
+            val latest = list.maxBy { it.lastDate }
+            // Roll the expected date forward month by month until it's in the future.
+            var next = java.time.LocalDate.ofEpochDay(list.maxOf { it.nextEpochDay })
+            while (next.isBefore(today.minusDays(3))) next = next.plusMonths(1)
+            latest.copy(nextEpochDay = next.toEpochDay(), viaMandate = list.any { it.viaMandate },
+                merchant = list.firstOrNull { it.viaMandate }?.merchant ?: latest.merchant)
+        }.sortedBy { it.nextEpochDay }
     }
 
     /** Search message text, sender numbers/IDs and contact names. Newest first. */

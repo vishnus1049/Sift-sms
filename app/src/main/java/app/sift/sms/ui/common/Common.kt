@@ -90,6 +90,7 @@ fun CategoryChip(result: MessageClassifier.Result) {
                 MessageClassifier.Direction.DEBIT -> "−₹${m.amount}" to Debit
                 MessageClassifier.Direction.CREDIT -> "+₹${m.amount}" to Credit
                 MessageClassifier.Direction.PENDING -> "↻ ₹${m.amount} in process" to Color(0xFF1E88E5)
+                MessageClassifier.Direction.SCHEDULED -> "↻ ₹${m.amount} autopay" to Color(0xFF1E88E5)
                 null -> "₹${m.amount}" to MaterialTheme.colorScheme.secondary
             }
         }
