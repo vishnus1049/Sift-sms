@@ -3,4 +3,5 @@
     <color name="widget_bg">#1F2233</color>
     <color name="widget_text">#EEF0FA</color>
     <color name="widget_sub">#A4A8C0</color>
+    <color name="notif_button">#4A64F5</color>
 </resources>

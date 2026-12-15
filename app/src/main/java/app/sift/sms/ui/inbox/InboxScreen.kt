@@ -174,6 +174,7 @@ fun InboxScreen(
     openSpam: () -> Unit,
     openArchived: () -> Unit,
     openBin: () -> Unit,
+    openAccount: (String) -> Unit = {},
 ) {
     var section by rememberSaveable { mutableIntStateOf(0) }
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
@@ -215,7 +216,7 @@ fun InboxScreen(
                     Header("Reminders") { HeaderMenu(openSettings, openSpam, null) }
                     UpcomingList(vm, openThread)
                 }
-                Section.FINANCE -> FinancePage(vm, openThread, openSettings, openSpam)
+                Section.FINANCE -> FinancePage(vm, openThread, openSettings, openSpam, openAccount)
             }
         }
     }
@@ -845,11 +846,11 @@ private fun StarredList(starred: List<StarredMessage>, openThread: (Long) -> Uni
 
 // ------------------------------------------------------------------------------------- finance
 
-private fun rupees(v: Double): String =
+internal fun rupees(v: Double): String =
     NumberFormat.getCurrencyInstance(Locale("en", "IN")).apply { maximumFractionDigits = 2; minimumFractionDigits = 0 }.format(v)
 
 @Composable
-private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSettings: () -> Unit, openSpam: () -> Unit) {
+private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSettings: () -> Unit, openSpam: () -> Unit, openAccount: (String) -> Unit) {
     val ctx = LocalContext.current
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val unlocked by vm.financeUnlocked.collectAsStateWithLifecycle()
@@ -890,13 +891,13 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
                 Button(onClick = unlock) { Text("Unlock") }
             }
             d == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else -> FinanceContent(d, openThread, vm)
+            else -> FinanceContent(d, openThread, vm, openAccount)
         }
     }
 }
 
 @Composable
-private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: MainViewModel) {
+private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: MainViewModel, openAccount: (String) -> Unit) {
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val showBalance = prefs.showBalance
     var filter by rememberSaveable { mutableIntStateOf(0) } // 0 all, 1 spent, 2 received
@@ -960,8 +961,18 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
             }
         }
         if (f.accounts.isNotEmpty()) {
+            val bank = f.accounts.filter { !it.isCard }.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }
+            val debitCards = f.accounts.filter { it.isCard && !it.isCredit }.sortedByDescending { it.lastActivity }
+            val creditCards = f.accounts.filter { it.isCredit }.sortedByDescending { it.lastActivity }
             item { BalanceHeader(f, showBalance, onToggle = { vm.updatePrefs { p -> p.copy(showBalance = !p.showBalance) } }) }
-            items(f.accounts, key = { it.key }) { a -> AccountRow(a, showBalance) { openThread(a.threadId) } }
+            listOf(
+                Triple("Accounts", Icons.Outlined.AccountBalance, bank),
+                Triple("Debit cards", Icons.Outlined.CreditCard, debitCards),
+                Triple("Credit cards", Icons.Outlined.CreditCard, creditCards),
+            ).filter { it.third.isNotEmpty() }.forEach { (label, icon, list) ->
+                item(key = "sec$label") { AccountSection(label, icon) }
+                items(list, key = { it.key }) { a -> AccountRow(a, showBalance) { openAccount(a.key) } }
+            }
             item { Spacer(Modifier.height(8.dp)) }
         }
         item {
@@ -1104,10 +1115,16 @@ private fun BalanceHeader(f: FinanceOverview, show: Boolean, onToggle: () -> Uni
             Spacer(Modifier.width(8.dp))
             Text(if (recent) "Recently updated" else "Last update ${formatTime(latest)}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(Modifier.padding(top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AccountBalance, null, Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun AccountSection(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        Row(Modifier.padding(top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(22.dp))
             Spacer(Modifier.width(12.dp))
-            Text("Accounts", style = MaterialTheme.typography.titleMedium)
+            Text(label, style = MaterialTheme.typography.titleMedium)
         }
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
     }
@@ -1126,11 +1143,12 @@ private fun AccountRow(a: Account, show: Boolean, onClick: () -> Unit) {
         }
         Column(Modifier.weight(1f)) {
             Text(
-                a.bank.uppercase() + (a.tail?.let { " XX$it" } ?: "") + if (a.isCard) " · CARD" else "",
+                a.bank.uppercase() + (a.tail?.let { " XX$it" } ?: ""),
                 fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(
                 when {
+                    a.balance == null && a.isCredit -> "Last activity ${formatTime(a.lastActivity)}"
                     a.balance == null -> "Balance not in SMS · used ${formatTime(a.lastActivity)}"
                     a.isLimit -> "Avl limit on ${day.format(java.util.Date(a.balanceAt))}"
                     else -> "Avbl bal on ${day.format(java.util.Date(a.balanceAt))}"

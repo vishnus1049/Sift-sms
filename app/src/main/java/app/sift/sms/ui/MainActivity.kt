@@ -61,6 +61,7 @@ import androidx.navigation.navArgument
 import app.sift.sms.sift
 import app.sift.sms.ui.conversation.ConversationScreen
 import app.sift.sms.ui.inbox.BinScreen
+import app.sift.sms.ui.inbox.AccountScreen
 import app.sift.sms.ui.inbox.InboxScreen
 import app.sift.sms.ui.inbox.ArchivedScreen
 import app.sift.sms.ui.common.AppIcon
@@ -271,6 +272,7 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
                 openSpam = { nav.navigate("spam") },
                 openArchived = { nav.navigate("archived") },
                 openBin = { nav.navigate("bin") },
+                openAccount = { key -> nav.navigate("account/${Uri.encode(key)}") },
             )
         }
         composable(
@@ -295,6 +297,11 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
         }
         composable("search") { SearchScreen(onBack = { nav.popBackStack() }, openThread = open) }
         composable("settings") { SettingsScreen(mainVm, onBack = { nav.popBackStack() }, openRules = { nav.navigate("rules") }) }
+        composable(
+            "account/{key}", arguments = listOf(navArgument("key") { type = NavType.StringType }),
+        ) { entry ->
+            AccountScreen(mainVm, Uri.decode(entry.arguments?.getString("key").orEmpty()), onBack = { nav.popBackStack() }, openThread = open)
+        }
         composable("bin") { BinScreen(mainVm, onBack = { nav.popBackStack() }) }
         composable("archived") { ArchivedScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
         composable("rules") { MessageRulesScreen(mainVm, onBack = { nav.popBackStack() }) }

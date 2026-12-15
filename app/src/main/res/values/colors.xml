@@ -10,4 +10,5 @@
     <color name="widget_bg">#F4F5FB</color>
     <color name="widget_text">#1A1C2A</color>
     <color name="widget_sub">#5C6078</color>
+    <color name="notif_button">#3D5AFE</color>
 </resources>

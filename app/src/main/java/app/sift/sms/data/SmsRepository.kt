@@ -95,6 +95,8 @@ data class Account(
     val balanceAt: Long,
     val lastActivity: Long,
     val threadId: Long,
+    /** A credit card (limit, statements) rather than a debit card or bank account. */
+    val isCredit: Boolean = false,
 )
 
 data class Txn(
@@ -133,6 +135,8 @@ data class FinanceOverview(
     val txns: List<Txn>,
     val cards: List<CardBill> = emptyList(),
 )
+
+private val CREDIT_CARD = Regex("""credit\s*card|\bcc\b|card\s*limit|avl\.?\s*lmt|available\s*limit""", RegexOption.IGNORE_CASE)
 
 class SmsRepository(private val context: Context, private val db: LocalDb) {
     private val cr get() = context.contentResolver
@@ -424,10 +428,14 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 }
                 val key = "$bank|${tail ?: "-"}"
                 val existing = accounts[key]
+                val credit = isCard && (isLimit || CREDIT_CARD.containsMatchIn(body))
                 if (existing == null) {
-                    accounts[key] = Account(key, bank, tail, isCard, balance, isLimit, if (balance != null) date else 0L, date, threadId)
-                } else if (existing.balance == null && balance != null) {
-                    accounts[key] = existing.copy(balance = balance, isLimit = isLimit, balanceAt = date)
+                    accounts[key] = Account(key, bank, tail, isCard, balance, isLimit, if (balance != null) date else 0L, date, threadId, credit)
+                } else {
+                    var e = existing
+                    if (e.balance == null && balance != null) e = e.copy(balance = balance, isLimit = isLimit, balanceAt = date)
+                    if (credit && !e.isCredit) e = e.copy(isCredit = true)
+                    if (e !== existing) accounts[key] = e
                 }
             }
         }
@@ -437,6 +445,13 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             val auto = cardPayments.any { (b, t, d) -> b == st.bank && d > st.statementAt && (t == null || st.tail == null || t == st.tail) }
             st.copy(paid = auto || st.smsId.toString() in markedPaid, paidFromSms = auto)
         }.sortedWith(compareBy<CardBill> { it.paid }.thenBy { it.dueEpochDay ?: Long.MAX_VALUE })
+        // Credit cards known only from statements still get a row.
+        cards.forEach { st ->
+            val key = "${st.bank}|${st.tail ?: "-"}"
+            val a = accounts[key]
+            if (a == null) accounts[key] = Account(key, st.bank, st.tail, true, null, false, 0L, st.statementAt, st.threadId, isCredit = true)
+            else if (!a.isCredit) accounts[key] = a.copy(isCard = true, isCredit = true)
+        }
         FinanceOverview(spent, received, lastSpent, accounts.values.toList(), txns, cards)
     }
 

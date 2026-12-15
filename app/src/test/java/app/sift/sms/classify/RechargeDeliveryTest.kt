@@ -52,6 +52,9 @@ class RechargeDeliveryTest {
         val o = Extractors.delivery("Thank you for your order! Order ID OD43219876 placed. Expected delivery by 20 Dec.", "FLPKRT", today)!!
         assertEquals(DeliveryStatus.ORDERED, o.status); assertEquals(LocalDate.of(2026, 12, 20), o.eta); assertEquals("OD43219876", o.orderId)
 
+        val ajio = Extractors.delivery("Hey Vishnu, your AJIO order FN1157807724 has been delivered by our partner. Rate us at ajio.com/r/x", "AJIOIN", today)!!
+        assertEquals("AJIO", ajio.merchant); assertEquals(DeliveryStatus.DELIVERED, ajio.status); assertEquals("FN1157807724", ajio.orderId)
+
         assertNull(Extractors.delivery("Your HDFC Bank account is debited by Rs 500", "HDFCBK", today))
     }
 }

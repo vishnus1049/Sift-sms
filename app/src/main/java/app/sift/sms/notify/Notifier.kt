@@ -116,6 +116,14 @@ object Notifier {
             NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(context, threadId, address, title, body, result.otp, smsId, copied = false, hideOnLock = hideOtpOnLock))
             return
         }
+        if (scam == null && tab != Tab.PERSONAL && result.category != Category.PROMOTION) {
+            val header = app.sift.sms.classify.MessageClassifier.parseSender(address).header
+            Extractors.delivery(body, header)?.let { d ->
+                @Suppress("MissingPermission")
+                NotificationManagerCompat.from(context).notify(threadId.toInt(), buildDelivery(context, threadId, title, body, d, smsId))
+                return
+            }
+        }
         if (scam == null && tab != Tab.PERSONAL && result.category == Category.TRANSACTION) {
             Extractors.transaction(body)?.let { t ->
                 val bank = Extractors.prettyHeader(title)
@@ -155,6 +163,68 @@ object Notifier {
         }
         @Suppress("MissingPermission")
         NotificationManagerCompat.from(context).notify(threadId.toInt(), b.build())
+    }
+
+    private val LINK = Regex("""(https?://\S+|\b(?:[a-z0-9-]+\.)+(?:in|com|co|me|ly|io|app|to|gl)/\S+)""", RegexOption.IGNORE_CASE)
+
+    /** Shipment update like SMS Organizer: "Delivered 📦 FN1157…" / "AJIO order" with a TRACK button. */
+    private fun buildDelivery(
+        context: Context, threadId: Long, title: String, body: String, d: Extractors.DeliveryInfo, smsId: Long?,
+    ): android.app.Notification {
+        val merchant = d.merchant ?: Extractors.prettyHeader(title)
+        val statusColor = when (d.status) {
+            Extractors.DeliveryStatus.DELIVERED -> 0xFF2E9E5B.toInt()
+            Extractors.DeliveryStatus.CANCELLED, Extractors.DeliveryStatus.RETURNED -> 0xFFE5533D.toInt()
+            Extractors.DeliveryStatus.OUT_FOR_DELIVERY -> 0xFFF08C00.toInt()
+            else -> context.getColor(R.color.notif_accent)
+        }
+        val sub = listOfNotNull(
+            "$merchant order",
+            d.item,
+            d.eta?.let { if (d.status != Extractors.DeliveryStatus.DELIVERED) "arriving " + app.sift.sms.work.Reminders.whenText(it.toEpochDay()) else null },
+        ).joinToString(" · ")
+        val link = LINK.find(body)?.value?.trimEnd('.', ',', ')')?.let { if (it.startsWith("http", true)) it else "https://$it" }
+        val open = openThreadIntent(context, threadId, smsId)
+        val track = link?.let {
+            PendingIntent.getActivity(
+                context, (threadId.toInt() * 10) + 7,
+                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
+        val views = RemoteViews(context.packageName, R.layout.notif_delivery).apply {
+            setTextViewText(R.id.dl_status, d.status.label)
+            setTextColor(R.id.dl_status, statusColor)
+            setTextViewText(R.id.dl_order, d.orderId ?: "")
+            setTextViewText(R.id.dl_sub, sub)
+            setTextViewText(R.id.dl_button, if (track != null) "TRACK" else "VIEW")
+            setOnClickPendingIntent(R.id.dl_button, track ?: open)
+        }
+        val heading = SpannableStringBuilder().apply {
+            append(d.status.label, ForegroundColorSpan(statusColor), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            d.orderId?.let { append(" · $it") }
+        }
+        val b = NotificationCompat.Builder(context, CH_TXN)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(heading)
+            .setContentText(sub)
+            .setSubText(merchant)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(views)
+            .setCustomHeadsUpContentView(views)
+            .setCustomBigContentView(
+                RemoteViews(context.packageName, R.layout.notif_otp_expanded).apply {
+                    setTextViewText(R.id.exp_title, heading)
+                    setTextViewText(R.id.exp_body, body)
+                },
+            )
+            .addAction(0, "Mark read", action(context, NotificationActionReceiver.ACTION_MARK_READ, threadId))
+        if (track != null) b.addAction(0, "Track", track)
+        return b.build()
     }
 
     /**
