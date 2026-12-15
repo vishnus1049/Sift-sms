@@ -144,6 +144,8 @@ object Reminders {
         val triggers = if (r.isBill || r.isRecharge) listOf(
             at(day.minusDays(2), LocalTime.of(9, 0)) to "early",
             at(day, LocalTime.of(9, 0)) to "due",
+        ) else if (r.isCustom) listOf(
+            at(day, parseTime(r.time) ?: LocalTime.of(9, 0)) to "due",
         ) else if (r.isDelivery) listOf(
             at(day, LocalTime.of(8, 30)) to "day",
         ) else {
@@ -190,7 +192,10 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val day = r.dueEpochDay ?: return Result.success()
         val title: String
         val text: String
-        if (r.isRecharge) {
+        if (r.isCustom) {
+            title = r.title
+            text = listOfNotNull(r.time?.let { "Today at $it" } ?: "Today", r.route).joinToString(" · ")
+        } else if (r.isRecharge) {
             title = "${r.title} due ${Reminders.whenText(day)}"
             text = "Validity ends ${Reminders.whenText(day)}" + (r.amount?.let { " · last plan ₹$it" } ?: "")
         } else if (r.isDelivery) {

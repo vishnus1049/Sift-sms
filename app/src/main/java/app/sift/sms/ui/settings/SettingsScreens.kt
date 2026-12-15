@@ -2,6 +2,15 @@
 
 package app.sift.sms.ui.settings
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import app.sift.sms.ui.theme.THEME_SWATCHES
 import app.sift.sms.ui.common.ListDensity
 import androidx.compose.material.icons.outlined.ViewAgenda
 import android.app.role.RoleManager
@@ -153,6 +162,47 @@ private fun FlatRow(
 }
 
 private val PROMO_CLEAN = linkedMapOf(0 to "Off", 7 to "7 days", 15 to "15 days", 30 to "30 days")
+
+/** Themes bottom sheet like SMS Organizer: gradient swatches, radio buttons, Cancel / Apply. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThemeSheet(current: String, onApply: (String) -> Unit, onDismiss: () -> Unit) {
+    var pick by remember { mutableStateOf(current) }
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val themes = THEME_LABELS.entries.filter { it.key != "SYSTEM" || Build.VERSION.SDK_INT >= 31 }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            Text("Themes", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(themes.size) { i ->
+                    val (key, label) = themes[i]
+                    val colors = THEME_SWATCHES[key] ?: listOf(Color.Gray, Color.DarkGray)
+                    Row(
+                        Modifier.fillMaxWidth().clickable { pick = key }.padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape)
+                                .background(if (colors.size > 2) Brush.sweepGradient(colors + colors.first()) else Brush.linearGradient(colors))
+                                .border(if (pick == key) 3.dp else 0.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                        )
+                        Spacer(Modifier.width(18.dp))
+                        Text(label, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                        RadioButton(selected = pick == key, onClick = { pick = key })
+                    }
+                    if (i < themes.lastIndex) HorizontalDivider(Modifier.padding(start = 90.dp, end = 24.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = { onApply(pick); onDismiss() }) { Text("Apply") }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun ChoiceDialog(title: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
@@ -365,11 +415,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
     }
 
     when (dialog) {
-        "theme" -> ChoiceDialog(
-            "Theme",
-            THEME_LABELS.entries.filter { it.key != "SYSTEM" || Build.VERSION.SDK_INT >= 31 }.map { it.key to it.value },
-            p.theme, { k -> vm.updatePrefs { it.copy(theme = k) } }, { dialog = null },
-        )
+        "theme" -> ThemeSheet(p.theme, onApply = { k -> vm.updatePrefs { it.copy(theme = k) } }, onDismiss = { dialog = null })
         "dark" -> ChoiceDialog(
             "Dark mode", listOf("SYSTEM" to "Use system setting", "LIGHT" to "Off (light)", "DARK" to "On (dark)"),
             p.darkMode, { k -> vm.updatePrefs { it.copy(darkMode = k) } }, { dialog = null },

@@ -69,6 +69,8 @@ data class Reminder(
     val isRecharge: Boolean get() = kind == "RECHARGE"
     val isDelivery: Boolean get() = kind == "DELIVERY"
     val isTrip: Boolean get() = kind == "TRAIN" || kind == "FLIGHT" || kind == "BUS"
+    /** Added by hand from the + button (not from an SMS). */
+    val isCustom: Boolean get() = kind == "CUSTOM"
 }
 
 /** A deleted SMS kept for [BIN_DAYS] days so it can be restored. [batch] groups one delete action (e.g. a whole chat). */
@@ -159,7 +161,7 @@ interface MetaDao {
     @Query("SELECT * FROM reminder WHERE done = 0 AND dueEpochDay >= :fromDay ORDER BY dueEpochDay ASC, time ASC")
     fun upcoming(fromDay: Long): Flow<List<Reminder>>
 
-    @Query("SELECT * FROM reminder WHERE (done = 1 OR dueEpochDay < :fromDay) AND dueEpochDay >= :sinceDay ORDER BY dueEpochDay DESC LIMIT 50")
+    @Query("SELECT * FROM reminder WHERE (done = 1 OR dueEpochDay < :fromDay) AND dueEpochDay >= :sinceDay ORDER BY dueEpochDay DESC LIMIT 300")
     fun recentPast(fromDay: Long, sinceDay: Long): Flow<List<Reminder>>
 
     @Query("SELECT * FROM reminder WHERE smsId = :smsId")

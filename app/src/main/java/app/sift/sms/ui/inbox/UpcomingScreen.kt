@@ -2,6 +2,18 @@
 
 package app.sift.sms.ui.inbox
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Alarm
 import app.sift.sms.data.PendingFocus
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +74,7 @@ fun reminderIcon(kind: String): ImageVector = when (kind) {
     "RECHARGE" -> Icons.Default.PhoneAndroid
     "DELIVERY" -> Icons.Default.LocalShipping
     "DATA" -> Icons.Default.DataUsage
+    "CUSTOM" -> Icons.Default.Alarm
     else -> Icons.AutoMirrored.Filled.ReceiptLong
 }
 
@@ -84,43 +97,91 @@ fun UpcomingScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> 
 
 /** Bills & trips list; used both as a screen and as the Reminders tab. */
 @Composable
-fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifier = Modifier) {
+fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifier = Modifier, history: Boolean? = null) {
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
     val past by vm.pastReminders.collectAsStateWithLifecycle()
+    val mine = upcoming.filter { it.isCustom }
     val bills = upcoming.filter { it.isBill || it.isRecharge }
     val deliveries = upcoming.filter { it.isDelivery }
     val trips = upcoming.filter { it.isTrip }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+    val showUpcoming = history != true
+    val showPast = history != false
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+        if (showUpcoming) {
             if (upcoming.isEmpty()) item {
                 EmptyState(
                     Art.REMINDERS, "Nothing coming up",
-                    "Bill due dates, recharge expiry, deliveries and train, flight or bus trips from your SMS appear here automatically.",
+                    "Bill due dates, recharge expiry, deliveries and trips from your SMS appear here automatically. Tap + to add your own.",
                 )
             }
-            if (bills.isNotEmpty()) {
-                item { SectionLabel("Bills & recharges") }
-                itemsIndexed(bills, key = { _, r -> r.smsId }) { i, r -> ReminderRow(r, i, bills.size, vm, openThread) }
-            }
-            if (deliveries.isNotEmpty()) {
-                item { SectionLabel("Deliveries") }
-                itemsIndexed(deliveries, key = { _, r -> r.smsId }) { i, r -> ReminderRow(r, i, deliveries.size, vm, openThread) }
-            }
-            if (trips.isNotEmpty()) {
-                item { SectionLabel("Trips") }
-                itemsIndexed(trips, key = { _, r -> r.smsId }) { i, r -> ReminderRow(r, i, trips.size, vm, openThread) }
+            listOf("My reminders" to mine, "Bills & recharges" to bills, "Deliveries" to deliveries, "Trips" to trips)
+                .filter { it.second.isNotEmpty() }.forEach { (label, list) ->
+                    item(key = "s$label") { SectionLabel(label) }
+                    itemsIndexed(list, key = { _, r -> r.smsId }) { i, r -> ReminderRow(r, i, list.size, vm, openThread) }
+                }
+        }
+        if (showPast) {
+            if (history == true && past.isEmpty()) item {
+                EmptyState(Art.REMINDERS, "No history yet", "Paid bills, finished trips and past reminders show here.")
             }
             if (past.isNotEmpty()) {
-                item { SectionLabel("Done & past") }
+                if (history == null) item { SectionLabel("Done & past") }
                 itemsIndexed(past, key = { _, r -> "p${r.smsId}" }) { i, r -> ReminderRow(r, i, past.size, vm, openThread, past = true) }
             }
+        }
     }
+}
+
+/** "+" on the Reminders tab: your own reminder with a date, optional time and note. */
+@Composable
+fun AddReminderDialog(onAdd: (String, String?, LocalDate, java.time.LocalTime?) -> Unit, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var title by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var day by remember { mutableStateOf(LocalDate.now().plusDays(1)) }
+    var time by remember { mutableStateOf<java.time.LocalTime?>(java.time.LocalTime.of(9, 0)) }
+    val timeFmt = remember { java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Alarm, null) },
+        title = { Text("New reminder") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("Remind me to…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(note, { note = it }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AssistChip(onClick = {
+                        android.app.DatePickerDialog(ctx, { _, y, m, d -> day = LocalDate.of(y, m + 1, d) }, day.year, day.monthValue - 1, day.dayOfMonth)
+                            .apply { datePicker.minDate = System.currentTimeMillis() - 1000 }.show()
+                    }, label = { Text(Extractors.pretty(day)) }, leadingIcon = { Icon(Icons.Default.CalendarMonth, null) })
+                    AssistChip(onClick = {
+                        val t = time ?: java.time.LocalTime.of(9, 0)
+                        android.app.TimePickerDialog(ctx, { _, h, mi -> time = java.time.LocalTime.of(h, mi) }, t.hour, t.minute,
+                            android.text.format.DateFormat.is24HourFormat(ctx)).show()
+                    }, label = { Text(time?.format(timeFmt) ?: "Any time") }, leadingIcon = { Icon(Icons.Default.Schedule, null) })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onAdd(title, note, day, time); onDismiss() }, enabled = title.isNotBlank()) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
 internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel, openThread: (Long) -> Unit, past: Boolean = false) {
     val days = r.dueEpochDay?.let { Reminders.daysUntil(it) }
     val urgent = !past && days != null && days <= 2
-    GroupedItem(index, count, onClick = { PendingFocus.set(r.threadId, r.smsId); openThread(r.threadId) }) {
+    var ask by remember { mutableStateOf(false) }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text(r.title) },
+        text = { Text(r.route ?: "Your reminder") },
+        confirmButton = { TextButton(onClick = { vm.deleteReminder(r.smsId); ask = false }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text("Close") } },
+    )
+    GroupedItem(index, count, onClick = { if (r.isCustom || r.threadId <= 0) ask = true else { PendingFocus.set(r.threadId, r.smsId); openThread(r.threadId) } }) {
         Surface(
             shape = CircleShape,
             color = if (urgent) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
@@ -150,6 +211,7 @@ internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel,
             Text(dateLine, fontSize = 13.sp, color = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (urgent) FontWeight.SemiBold else FontWeight.Normal)
             val extra = if (r.isBill) r.minDue?.let { "Minimum due ₹$it" }
             else if (r.isRecharge) null
+            else if (r.isCustom) r.route
             else if (r.isDelivery) listOfNotNull(r.route, r.number?.let { "Order $it" }).joinToString(" · ").ifEmpty { null }
             else listOfNotNull(r.route, r.seat?.let { "Seat $it" }, r.pnr?.let { "PNR $it" }).joinToString(" · ").ifEmpty { null }
             extra?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }

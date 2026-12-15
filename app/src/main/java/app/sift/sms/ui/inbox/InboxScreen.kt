@@ -2,6 +2,14 @@
 
 package app.sift.sms.ui.inbox
 
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.OutlinedTextField
 import app.sift.sms.work.Reminders
@@ -215,14 +223,31 @@ fun InboxScreen(
         Box(Modifier.padding(bottom = padding.calculateBottomPadding()).fillMaxSize()) {
             when (Section.entries[section]) {
                 Section.MESSAGES -> MessagesPage(vm, openThread, openSearch, openSettings, openSpam, openArchived, openBin)
-                Section.REMINDERS -> Column {
-                    Header("Reminders") { HeaderMenu(openSettings, openSpam, null) }
-                    UpcomingList(vm, openThread)
-                }
+                Section.REMINDERS -> RemindersPage(vm, openThread, openSettings, openSpam)
                 Section.FINANCE -> FinancePage(vm, openThread, openSettings, openSpam, openAccount)
             }
         }
     }
+}
+
+@Composable
+private fun RemindersPage(vm: MainViewModel, openThread: (Long) -> Unit, openSettings: () -> Unit, openSpam: () -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var adding by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Header("Reminders") { HeaderMenu(openSettings, openSpam, null) }
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                items(2) { i -> PillTab(listOf("All reminders", "History")[i], selected = tab == i, dot = false) { tab = i } }
+            }
+            UpcomingList(vm, openThread, history = tab == 1)
+        }
+        if (tab == 0) FloatingActionButton(
+            onClick = { adding = true }, shape = CircleShape,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(64.dp),
+        ) { Icon(Icons.Default.Add, "Add reminder") }
+    }
+    if (adding) AddReminderDialog(onAdd = { t, n, d, tm -> vm.addReminder(t, n, d, tm) }, onDismiss = { adding = false })
 }
 
 // ------------------------------------------------------------------------------------- header
@@ -248,8 +273,8 @@ private fun HeaderMenu(openSettings: () -> Unit, openSpam: () -> Unit, extra: (@
         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
             extra?.invoke { menu = false }
-            DropdownMenuItem(text = { Text("Spam & blocked") }, onClick = { menu = false; openSpam() })
-            DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; openSettings() })
+            DropdownMenuItem(text = { Text("Spam & blocked") }, leadingIcon = { Icon(Icons.Outlined.Block, null) }, onClick = { menu = false; openSpam() })
+            DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Outlined.Settings, null) }, onClick = { menu = false; openSettings() })
         }
     }
 }
@@ -283,12 +308,13 @@ private fun MessagesPage(
 
     val visible = conversations.filter { !it.archived && !(prefs.hideBlocked && it.blocked) }
     val byTab = visible.groupBy { it.tab }
+    var unreadOnly by rememberSaveable { mutableStateOf(false) }
     fun listFor(t: MsgTab): List<Conversation> = when (t) {
         MsgTab.PERSONAL -> byTab[InboxTab.PERSONAL]
         MsgTab.TRANSACTIONS -> byTab[InboxTab.TRANSACTIONS]
         MsgTab.PROMOTIONS -> byTab[InboxTab.PROMOTIONS]
         else -> null
-    }.orEmpty().sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.date })
+    }.orEmpty().filter { !unreadOnly || it.unread > 0 }.sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.date })
 
     LaunchedEffect(pager.currentPage) {
         tabsState.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
@@ -324,11 +350,17 @@ private fun MessagesPage(
         } else Header("Messages") {
             IconButton(onClick = openSearch) { Icon(Icons.Default.Search, "Search") }
             HeaderMenu(openSettings, openSpam) { close ->
-                DropdownMenuItem(text = { Text("Mark all as read") }, onClick = {
+                DropdownMenuItem(
+                    text = { Text("Unread only") }, onClick = { unreadOnly = !unreadOnly; close() },
+                    leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null) },
+                    trailingIcon = { Checkbox(checked = unreadOnly, onCheckedChange = { unreadOnly = it; close() }) },
+                )
+                DropdownMenuItem(text = { Text("Mark all as read") }, leadingIcon = { Icon(Icons.Outlined.DoneAll, null) }, onClick = {
                     close(); vm.markAllRead(listFor(MsgTab.entries[pager.currentPage]).filter { it.unread > 0 }.map { it.threadId })
                 })
-                DropdownMenuItem(text = { Text("Archived") }, onClick = { close(); openArchived() })
-                DropdownMenuItem(text = { Text("Bin") }, onClick = { close(); openBin() })
+                DropdownMenuItem(text = { Text("Refresh messages") }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { close(); vm.refresh() })
+                DropdownMenuItem(text = { Text("Archived") }, leadingIcon = { Icon(Icons.Outlined.Archive, null) }, onClick = { close(); openArchived() })
+                DropdownMenuItem(text = { Text("Bin") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { close(); openBin() })
             }
         }
         LazyRow(
@@ -342,6 +374,15 @@ private fun MessagesPage(
                 val hasUnread = listFor(t).any { it.unread > 0 } ||
                     (t == MsgTab.OTP && otps.any { System.currentTimeMillis() - it.date < 10 * 60_000L })
                 PillTab(t.label, selected = pager.currentPage == i, dot = hasUnread) { scope.launch { pager.animateScrollToPage(i) } }
+            }
+        }
+        if (unreadOnly) {
+            Row(Modifier.padding(start = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                AssistChip(
+                    onClick = { unreadOnly = false }, label = { Text("Unread only") }, shape = CircleShape,
+                    leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null, Modifier.size(16.dp)) },
+                    trailingIcon = { Icon(Icons.Default.Close, "Show all", Modifier.size(16.dp)) },
+                )
             }
         }
         if (loading) {
@@ -874,7 +915,7 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
     Column(Modifier.fillMaxSize()) {
         Header("Finance") {
             HeaderMenu(openSettings, openSpam) { close ->
-                if (!locked && data?.txns?.isNotEmpty() == true) DropdownMenuItem(text = { Text("Export transactions (CSV)") }, onClick = {
+                if (!locked && data?.txns?.isNotEmpty() == true) DropdownMenuItem(text = { Text("Export transactions (CSV)") }, leadingIcon = { Icon(Icons.Outlined.FileDownload, null) }, onClick = {
                     close()
                     runCatching { csvLauncher.launch("sift-transactions-${LocalDate.now()}.csv") }
                         .onFailure { Toast.makeText(ctx, "Couldn't open the file picker", Toast.LENGTH_SHORT).show() }

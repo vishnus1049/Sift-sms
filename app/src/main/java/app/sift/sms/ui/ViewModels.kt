@@ -2,6 +2,7 @@ package app.sift.sms.ui
 
 import android.app.Application
 import app.sift.sms.data.ChatState
+import app.sift.sms.data.Reminder
 import app.sift.sms.data.ScheduledSms
 import app.sift.sms.work.Scheduler
 import app.sift.sms.widget.OtpWidget
@@ -71,7 +72,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val starred = dao.starred().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     private val today get() = java.time.LocalDate.now().toEpochDay()
     val upcoming = dao.upcoming(today).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val pastReminders = dao.recentPast(today, today - 45).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val pastReminders = dao.recentPast(today, today - 365).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private var job: Job? = null
     private val watcher = ProviderWatcher(app) { refresh() }
@@ -161,6 +162,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dao.setDone(smsId, done)
         if (done) Reminders.cancel(getApplication(), smsId)
         else dao.reminder(smsId)?.let { Reminders.schedule(getApplication(), it) }
+    }
+
+    /** A reminder you add yourself. Uses a negative id so it never clashes with an SMS id. */
+    fun addReminder(title: String, note: String?, day: java.time.LocalDate, time: java.time.LocalTime?) = viewModelScope.launch {
+        val r = Reminder(
+            smsId = -System.currentTimeMillis(), threadId = 0, address = "", kind = "CUSTOM", title = title.trim(),
+            amount = null, minDue = null, dueEpochDay = day.toEpochDay(), pnr = null, number = null,
+            time = time?.let { String.format(java.util.Locale.ENGLISH, "%02d:%02d", it.hour, it.minute) },
+            route = note?.trim()?.ifEmpty { null }, seat = null, receivedAt = System.currentTimeMillis(), done = false,
+        )
+        dao.insertReminder(r)
+        Reminders.schedule(getApplication(), r)
     }
 
     fun deleteReminder(smsId: Long) = viewModelScope.launch {

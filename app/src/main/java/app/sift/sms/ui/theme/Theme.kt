@@ -38,6 +38,9 @@ private val PALETTES = mapOf(
     "SUNSET" to Palette(0xFFB33C14, 0xFFFFFFFF, 0xFFFFDBD0, 0xFF3A0B00, 0xFFF2794E, 0xFF2B0A00, 0xFF6E2509, 0xFFFFDBD0, 0xFFF25C2E, 0xFFB33C14),
     "OCEAN" to Palette(0xFF1565C0, 0xFFFFFFFF, 0xFFD3E4FF, 0xFF001C3A, 0xFF5E9BE8, 0xFFFFFFFF, 0xFF0D3E78, 0xFFD3E4FF, 0xFF1565C0, 0xFF1565C0),
     "MINT" to Palette(0xFF2E7D64, 0xFFFFFFFF, 0xFFC6F0E0, 0xFF00201A, 0xFF7FD8BF, 0xFF00382E, 0xFF1F5B4B, 0xFFC6F0E0, 0xFF2E7D64, 0xFF2E7D64),
+    "ROSE" to Palette(0xFF8E3FC7, 0xFFFFFFFF, 0xFFF3DAFF, 0xFF2E004E, 0xFFC77DEB, 0xFF2E004E, 0xFF5B2585, 0xFFF3DAFF, 0xFF4A1D6E, 0xFF8E3FC7),
+    "APRICOT" to Palette(0xFFB35C00, 0xFFFFFFFF, 0xFFFFDCBE, 0xFF3A1A00, 0xFFFFA14D, 0xFF2E1500, 0xFF6E3800, 0xFFFFDCBE, 0xFF7A3E00, 0xFFB35C00),
+    "ROSY" to Palette(0xFFC2185B, 0xFFFFFFFF, 0xFFFFD9E2, 0xFF3E0020, 0xFFFF7AA2, 0xFF3E0020, 0xFF7E1440, 0xFFFFD9E2, 0xFF6E1036, 0xFFC2185B),
     "GRAPHITE" to Palette(0xFF4C6A00, 0xFFFFFFFF, 0xFFD7F28F, 0xFF151F00, 0xFFB8E836, 0xFF1C1C1E, 0xFF3A4A10, 0xFFD7F28F, 0xFF3A3A3C, 0xFF4C6A00),
 )
 
@@ -112,9 +115,23 @@ private fun typography(): Typography {
 }
 
 val THEME_LABELS = linkedMapOf(
-    "SYSTEM" to "Material You (wallpaper)",
-    "MIDNIGHT" to "Midnight", "TEAL" to "Teal", "SUNSET" to "Sunset",
-    "OCEAN" to "Ocean", "MINT" to "Mint", "GRAPHITE" to "Graphite",
+    "SYSTEM" to "Material You",
+    "MIDNIGHT" to "Midnight", "TEAL" to "Teal Turquoise", "OCEAN" to "Ocean Blue", "MINT" to "Mint",
+    "ROSE" to "Rose Quartz", "APRICOT" to "Apricot Orange", "SUNSET" to "Sunset", "ROSY" to "Rosy Red", "GRAPHITE" to "Graphite Lime",
+)
+
+/** Two-colour gradient shown in the theme picker. */
+val THEME_SWATCHES: Map<String, List<Color>> = mapOf(
+    "SYSTEM" to listOf(Color(0xFF4285F4), Color(0xFF34A853), Color(0xFFFBBC05), Color(0xFFEA4335)),
+    "MIDNIGHT" to listOf(Color(0xFF05060C), Color(0xFF2B3166)),
+    "TEAL" to listOf(Color(0xFFA6C24F), Color(0xFF00897B)),
+    "OCEAN" to listOf(Color(0xFF42A5F5), Color(0xFF0D47A1)),
+    "MINT" to listOf(Color(0xFFB2F2DC), Color(0xFF2E7D64)),
+    "ROSE" to listOf(Color(0xFF7C4DFF), Color(0xFFD94FA0)),
+    "APRICOT" to listOf(Color(0xFFFDD835), Color(0xFFFF6D00)),
+    "SUNSET" to listOf(Color(0xFFFF8A65), Color(0xFFD84315)),
+    "ROSY" to listOf(Color(0xFFFF2E93), Color(0xFFC62828)),
+    "GRAPHITE" to listOf(Color(0xFF2C2C2E), Color(0xFFB8E836)),
 )
 
 @Composable
