@@ -13,8 +13,8 @@ android {
         applicationId = "app.sift.sms"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.6.0"
+        versionCode = 19
+        versionName = "0.6.1"
     }
 
     signingConfigs {
@@ -69,7 +69,6 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.biometric)
-    implementation(libs.play.services.auth)
     // biometric 1.1.0 pulls fragment 1.2.5, whose FragmentActivity rejects the large request codes used by
     // Activity Result APIs (crash: "Can only use lower 16 bits for requestCode"). Force a current version.
     implementation(libs.androidx.fragment.ktx)

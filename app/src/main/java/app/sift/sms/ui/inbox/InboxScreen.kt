@@ -28,6 +28,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.filled.Deselect
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -248,6 +252,8 @@ private fun MessagesPage(
     var confirmDelete by remember { mutableStateOf(false) }
     var deleteIds by remember { mutableStateOf(emptySet<Long>()) }
     var moveIds by remember { mutableStateOf(emptySet<Long>()) }
+    var otpSelected by remember { mutableStateOf(setOf<Long>()) }
+    var otpDeleteIds by remember { mutableStateOf(emptySet<Long>()) }
 
     val visible = conversations.filter { !it.archived && !(prefs.hideBlocked && it.blocked) }
     val byTab = visible.groupBy { it.tab }
@@ -261,13 +267,23 @@ private fun MessagesPage(
     LaunchedEffect(pager.currentPage) {
         tabsState.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0))
         selected = emptySet()
+        otpSelected = emptySet()
     }
     BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    BackHandler(enabled = otpSelected.isNotEmpty()) { otpSelected = emptySet() }
     val selectedConvs = visible.filter { it.threadId in selected }
     val toggle: (Long) -> Unit = { id -> selected = if (id in selected) selected - id else selected + id }
 
     Column(Modifier.fillMaxSize()) {
-        if (selected.isNotEmpty()) {
+        if (otpSelected.isNotEmpty()) {
+            OtpSelectionBar(
+                count = otpSelected.size,
+                allSelected = otpSelected.size == otps.size,
+                onClose = { otpSelected = emptySet() },
+                onSelectAll = { otpSelected = if (otpSelected.size == otps.size) emptySet() else otps.map { it.messageId }.toSet() },
+                onDelete = { otpDeleteIds = otpSelected },
+            )
+        } else if (selected.isNotEmpty()) {
             SelectionBar(
                 count = selected.size,
                 onClose = { selected = emptySet() },
@@ -286,6 +302,9 @@ private fun MessagesPage(
                     close(); vm.markAllRead(listFor(MsgTab.entries[pager.currentPage]).filter { it.unread > 0 }.map { it.threadId })
                 })
                 DropdownMenuItem(text = { Text("Archived") }, onClick = { close(); openArchived() })
+                if (MsgTab.entries[pager.currentPage] == MsgTab.OTP && otps.isNotEmpty()) {
+                    DropdownMenuItem(text = { Text("Delete all OTPs") }, onClick = { close(); otpDeleteIds = otps.map { it.messageId }.toSet() })
+                }
             }
         }
         LazyRow(
@@ -304,11 +323,15 @@ private fun MessagesPage(
         if (loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else HorizontalPager(
-            pager, userScrollEnabled = prefs.swipeMode == "TABS" && selected.isEmpty(),
+            pager, userScrollEnabled = prefs.swipeMode == "TABS" && selected.isEmpty() && otpSelected.isEmpty(),
             modifier = Modifier.fillMaxSize(), key = { it },
         ) { page ->
             when (MsgTab.entries[page]) {
-                MsgTab.OTP -> OtpList(otps, openThread)
+                MsgTab.OTP -> OtpList(
+                    otps, otpSelected,
+                    onOpen = { o -> if (otpSelected.isEmpty()) openThread(o.threadId) else otpSelected = otpSelected.toggled(o.messageId) },
+                    onLongPress = { o -> otpSelected = otpSelected.toggled(o.messageId) },
+                )
                 MsgTab.STARRED -> StarredList(starred, openThread, vm)
                 else -> ConversationList(
                     listFor(MsgTab.entries[page]), selected, swipeActions = prefs.swipeMode != "TABS",
@@ -322,6 +345,16 @@ private fun MessagesPage(
             }
         }
     }
+
+    if (otpDeleteIds.isNotEmpty()) AlertDialog(
+        onDismissRequest = { otpDeleteIds = emptySet() },
+        title = { Text(if (otpDeleteIds.size == 1) "Delete this OTP?" else "Delete ${otpDeleteIds.size} OTPs?") },
+        text = { Text("Only these OTP messages are deleted. Other messages from the same sender stay.") },
+        confirmButton = {
+            TextButton(onClick = { vm.deleteOtps(otpDeleteIds); otpDeleteIds = emptySet(); otpSelected = emptySet() }) { Text("Delete") }
+        },
+        dismissButton = { TextButton(onClick = { otpDeleteIds = emptySet() }) { Text("Cancel") } },
+    )
 
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
@@ -683,17 +716,46 @@ fun ArchivedScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> 
     }
 }
 
+private fun Set<Long>.toggled(id: Long) = if (id in this) this - id else this + id
+
 @Composable
-private fun OtpList(otps: List<OtpItem>, openThread: (Long) -> Unit) {
+private fun OtpSelectionBar(count: Int, allSelected: Boolean, onClose: () -> Unit, onSelectAll: () -> Unit, onDelete: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Cancel selection") }
+            Text("$count selected", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            IconButton(onClick = onSelectAll) {
+                Icon(if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll, if (allSelected) "Clear selection" else "Select all")
+            }
+            IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete") }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) -> Unit, onLongPress: (OtpItem) -> Unit) {
     val ctx = LocalContext.current
     if (otps.isEmpty()) { EmptyText("No OTPs in the last 48 hours"); return }
+    val selecting = selected.isNotEmpty()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
         items(otps, key = { it.messageId }) { o ->
             val fresh = System.currentTimeMillis() - o.date < 10 * 60_000L
+            val isSel = o.messageId in selected
             Row(
-                Modifier.fillMaxWidth().clickable { openThread(o.threadId) }.padding(horizontal = 20.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth()
+                    .background(if (isSel) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .combinedClickable(onClick = { onOpen(o) }, onLongClick = { onLongPress(o) })
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (selecting) {
+                    Checkbox(checked = isSel, onCheckedChange = { onOpen(o) })
+                    Spacer(Modifier.width(8.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     Text("${o.title} · ${formatTime(o.date, full = true)}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
@@ -703,7 +765,7 @@ private fun OtpList(otps: List<OtpItem>, openThread: (Long) -> Unit) {
                     )
                     Text(o.body, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                FilledTonalButton(onClick = {
+                if (!selecting) FilledTonalButton(onClick = {
                     Notifier.copyToClipboard(ctx, "OTP", o.otp)
                     Toast.makeText(ctx, "Copied ${o.otp}", Toast.LENGTH_SHORT).show()
                 }) {
