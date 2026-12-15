@@ -26,6 +26,7 @@ class CategoriesTest {
     @Test fun fromBodyAndMode() {
         assertEquals(Categories.CASH, c(null, "Rs.2000 withdrawn at ATM S1AB123", mode = "ATM"))
         assertEquals(Categories.TRANSFER, c("ANU MATHEW", mode = "UPI"))
+        assertEquals(Categories.SHOPPING, c("NNR RETAIL PRIVATE LIMITE", mode = "UPI"))
         assertEquals(Categories.SHOPPING, c("SREE TRADERS AND STORE", mode = "UPI"))
         assertEquals(Categories.EMI, c(null, "EMI of Rs 12450 debited for loan a/c XX8812", mode = "Auto-debit"))
         assertEquals(Categories.CARD, c(null, "Payment of Rs 24,310 towards your Credit Card XX4417 received", mode = null))

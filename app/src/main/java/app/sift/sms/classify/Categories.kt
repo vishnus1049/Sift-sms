@@ -33,12 +33,12 @@ object Categories {
         TRAVEL to rx("irctc", "uber", "\\bola\\b", "rapido", "redbus", "makemytrip", "goibibo", "cleartrip", "yatra", "ixigo", "indigo", "air\\s*india", "akasa", "spicejet", "vistara", "ksrtc", "metro", "fastag", "toll", "parking", "railway", "airport", "travels", "cab\\b", "taxi"),
         ENTERTAINMENT to rx("netflix", "hotstar", "jiocinema", "prime\\s*video", "spotify", "bookmyshow", "pvr", "inox", "cinema", "theatre", "youtube", "google\\s*play", "apple\\.com", "itunes", "steam", "playstation", "sonyliv", "zee5", "gaana", "wynk"),
         HEALTH to rx("pharma", "medical", "medicals", "hospital", "clinic", "apollo", "medplus", "1mg", "tata\\s*1mg", "pharmeasy", "netmeds", "diagnostic", "\\blab\\b", "labs\\b", "dental", "health", "aster", "kims", "ayurved"),
-        SHOPPING to rx("amazon", "amzn", "flipkart", "myntra", "ajio", "meesho", "nykaa", "croma", "reliance\\s*digital", "decathlon", "ikea", "tata\\s*cliq", "trends", "lifestyle", "pantaloons", "max\\s*fashion", "zudio", "westside", "bata", "textiles", "silks", "jewell", "electronics", "mobiles", "store", "mall\\b", "shop"),
+        SHOPPING to rx("amazon", "amzn", "flipkart", "myntra", "ajio", "meesho", "nykaa", "croma", "reliance\\s*digital", "decathlon", "ikea", "tata\\s*cliq", "trends", "lifestyle", "pantaloons", "max\\s*fashion", "zudio", "westside", "bata", "textiles", "silks", "jewell", "electronics", "mobiles", "store", "mall\\b", "shop", "retail"),
     )
 
     /** A name like "RAHUL K" or "Anu Mathew": probably a person, i.e. a transfer. */
     private val PERSON = Regex("""^[A-Za-z]+(?:\s+[A-Za-z.]+){0,3}$""")
-    private val BUSINESS_WORDS = rx("pvt", "ltd", "limited", "llp", "enterprises", "traders", "store", "services", "solutions", "technologies", "india", "agency", "agencies", "corporation", "co\\b", "company", "mart", "centre", "center")
+    private val BUSINESS_WORDS = rx("pvt", "private", "ltd", "limite", "limited", "retail", "llc", "inc\\b", "llp", "enterprises", "traders", "store", "services", "solutions", "technologies", "india", "agency", "agencies", "corporation", "co\\b", "company", "mart", "centre", "center")
 
     fun of(merchant: String?, body: String, mode: String?, debit: Boolean): String {
         if (!debit) return INCOME
