@@ -1,5 +1,6 @@
 package app.sift.sms.ui
 
+import app.sift.sms.ui.common.Security
 import android.Manifest
 import android.app.Application
 import android.app.role.RoleManager
@@ -102,8 +103,17 @@ class MainActivity : FragmentActivity() {
             "Use the button below and pick Sift under \"SMS app\"."
     }
 
+    /** App lock: false until fingerprint / screen lock succeeds; reset when Sift leaves the screen. */
+    private var appUnlocked by mutableStateOf(true)
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("appUnlocked", appUnlocked)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appUnlocked = savedInstanceState?.getBoolean("appUnlocked") ?: !sift.settings.current.appLock
         enableEdgeToEdge()
         checkDefault()
         handleIntent(intent)
@@ -119,7 +129,8 @@ class MainActivity : FragmentActivity() {
             SiftTheme(prefs) {
                 CrashDialog()
                 Surface(Modifier.fillMaxSize()) {
-                    if (isDefault) SiftNavHost(pendingRoute) else Onboarding(roleStatus, ::requestDefault, ::openDefaultAppsSettings)
+                    if (isDefault && prefs.appLock && !appUnlocked) AppLockScreen { unlockApp() }
+                    else if (isDefault) SiftNavHost(pendingRoute) else Onboarding(roleStatus, ::requestDefault, ::openDefaultAppsSettings)
                 }
             }
         }
@@ -135,7 +146,20 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         // Lock Finance again whenever the app leaves the screen.
-        if (!isChangingConfigurations) mainVm.financeUnlocked.value = false
+        if (!isChangingConfigurations) {
+            mainVm.financeUnlocked.value = false
+            if (sift.settings.current.appLock) appUnlocked = false
+        }
+    }
+
+    private var prompting = false
+    private fun unlockApp() {
+        if (prompting) return
+        prompting = true
+        Security.authenticate(this, "Unlock Sift") { ok ->
+            prompting = false
+            if (ok) appUnlocked = true
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -202,6 +226,23 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AppLockScreen(onUnlock: () -> Unit) {
+    LaunchedEffect(Unit) { onUnlock() }
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.Default.Lock, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(18.dp))
+        Text("Sift is locked", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(8.dp))
+        Text("Use your fingerprint or screen lock to open your messages.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onUnlock) { Text("Unlock") }
     }
 }
 

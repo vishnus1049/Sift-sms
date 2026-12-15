@@ -29,6 +29,12 @@ data class Prefs(
     val financeLock: Boolean = false,
     val quickReplies: Boolean = true,
     val quickReplyList: List<String> = DEFAULT_QUICK_REPLIES,
+    /** Ask for fingerprint / screen lock every time Sift is opened. */
+    val appLock: Boolean = false,
+    /** Also add blocked numbers to the phone's own block list (blocks their calls and SMS everywhere). */
+    val phoneBlock: Boolean = true,
+    /** Move promotional SMS older than this many days to Bin; 0 = off. */
+    val promoCleanDays: Int = 0,
 )
 
 class Settings(context: Context) {
@@ -54,6 +60,9 @@ class Settings(context: Context) {
         financeLock = sp.getBoolean("financeLock", false),
         quickReplies = sp.getBoolean("quickReplies", true),
         quickReplyList = sp.getString("quickReplyList", null)?.split("\n")?.filter { it.isNotBlank() } ?: DEFAULT_QUICK_REPLIES,
+        appLock = sp.getBoolean("appLock", false),
+        phoneBlock = sp.getBoolean("phoneBlock", true),
+        promoCleanDays = sp.getInt("promoCleanDays", 0),
     )
 
     fun update(block: (Prefs) -> Prefs) {
@@ -75,6 +84,9 @@ class Settings(context: Context) {
             .putBoolean("financeLock", p.financeLock)
             .putBoolean("quickReplies", p.quickReplies)
             .putString("quickReplyList", p.quickReplyList.joinToString("\n"))
+            .putBoolean("appLock", p.appLock)
+            .putBoolean("phoneBlock", p.phoneBlock)
+            .putInt("promoCleanDays", p.promoCleanDays)
             .apply()
         _state.value = p
     }

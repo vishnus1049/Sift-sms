@@ -843,7 +843,7 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val unlocked by vm.financeUnlocked.collectAsStateWithLifecycle()
     val data by vm.finance.collectAsStateWithLifecycle()
-    val locked = prefs.financeLock && !unlocked
+    val locked = prefs.financeLock && !prefs.appLock && !unlocked // app lock already covers Finance
     LaunchedEffect(locked) { if (!locked) vm.loadFinance() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (!locked) vm.loadFinance() }
     val unlock: () -> Unit = {

@@ -4,6 +4,7 @@ import android.app.Application
 import app.sift.sms.data.ChatState
 import app.sift.sms.data.ScheduledSms
 import app.sift.sms.work.Scheduler
+import app.sift.sms.widget.OtpWidget
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
@@ -185,13 +186,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(threadId: Long) = viewModelScope.launch { repo.deleteThread(threadId); refresh() }
 
     fun block(c: Conversation) = viewModelScope.launch {
-        dao.block(BlockedSender(normalizeAddress(c.address)))
+        repo.blockSender(c.address, s.settings.current.phoneBlock)
         repo.markRead(c.threadId)
         refresh()
     }
 
     fun unblock(address: String) = viewModelScope.launch {
-        dao.unblock(normalizeAddress(address)); dao.unblock(address); refresh()
+        repo.unblockSender(address); refresh()
     }
 
     fun moveTo(threadId: Long, tab: MessageClassifier.Tab) = viewModelScope.launch {
@@ -250,12 +251,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         messageIds.forEach { repo.deleteMessage(it) }
         _otps.value = _otps.value.filter { it.messageId !in messageIds }
         refresh()
+        OtpWidget.refresh(getApplication())
     }
 
     fun deleteMany(threadIds: Collection<Long>) = viewModelScope.launch { threadIds.forEach { repo.deleteThread(it) }; refresh() }
 
     fun blockMany(convs: Collection<Conversation>) = viewModelScope.launch {
-        convs.forEach { dao.block(BlockedSender(normalizeAddress(it.address))); repo.markRead(it.threadId) }
+        convs.forEach { repo.blockSender(it.address, s.settings.current.phoneBlock); repo.markRead(it.threadId) }
         refresh()
     }
 
@@ -368,7 +370,7 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
         else dao.star(StarredMessage(m.id, threadId, _address.value, m.body, m.date))
     }
 
-    fun block() = viewModelScope.launch { dao.block(BlockedSender(normalizeAddress(_address.value))) }
+    fun block() = viewModelScope.launch { repo.blockSender(_address.value, s.settings.current.phoneBlock) }
 
     val muted = ChatState.muted
     fun setMuted(on: Boolean) = ChatState.setMuted(threadId, on)

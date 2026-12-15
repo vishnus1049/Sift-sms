@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Sift</string>
+    <string name="widget_otp_desc">Latest OTP with a Copy button</string>
 </resources>

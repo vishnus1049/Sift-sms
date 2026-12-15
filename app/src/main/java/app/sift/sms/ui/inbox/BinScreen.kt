@@ -127,7 +127,8 @@ fun BinScreen(vm: MainViewModel, onBack: () -> Unit) {
                 }
             }
             items(entries, key = { it.batch }) { e ->
-                val (title, photo) = titles[e.first.address] ?: (e.first.address to null)
+                val promo = e.batch.startsWith("p-")
+                val (title, photo) = if (promo) "Auto-cleaned promotions" to null else titles[e.first.address] ?: (e.first.address to null)
                 val isSel = e.batch in selected
                 val daysLeft = (BIN_DAYS - (now - e.deletedAt) / DAY).coerceAtLeast(1)
                 val ago = ((now - e.deletedAt) / DAY).let { if (it == 0L) "today" else if (it == 1L) "yesterday" else "$it days ago" }
@@ -144,7 +145,8 @@ fun BinScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(title, Modifier.weight(1f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (e.first.wholeChat) Text("Chat · ${e.messages.size}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            if (promo) Text("${e.messages.size} messages", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            else if (e.first.wholeChat) Text("Chat · ${e.messages.size}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                         }
                         Text(e.latest.body.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -158,13 +160,15 @@ fun BinScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
 
     opened?.let { e ->
-        val title = titles[e.first.address]?.first ?: e.first.address
+        val promo = e.batch.startsWith("p-")
+        val title = if (promo) "Auto-cleaned promotions" else titles[e.first.address]?.first ?: e.first.address
         AlertDialog(
             onDismissRequest = { opened = null },
-            title = { Text(if (e.first.wholeChat) "$title · ${e.messages.size} messages" else title) },
+            title = { Text(if (e.first.wholeChat || promo) "$title · ${e.messages.size} messages" else title) },
             text = {
                 Text(
-                    if (e.first.wholeChat) "Restore this whole chat?" else e.first.body,
+                    if (promo) "Promotional SMS older than your clean-up setting. Restore all of them?"
+                    else if (e.first.wholeChat) "Restore this whole chat?" else e.first.body,
                     maxLines = 12, overflow = TextOverflow.Ellipsis,
                 )
             },

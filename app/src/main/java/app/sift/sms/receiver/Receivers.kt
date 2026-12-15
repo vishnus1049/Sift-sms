@@ -1,6 +1,7 @@
 package app.sift.sms.receiver
 
 import app.sift.sms.data.ChatState
+import app.sift.sms.widget.OtpWidget
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -66,6 +67,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             if (otp != null && prefs.otpAutoCopy && scam == null) {
                 Handler(Looper.getMainLooper()).post { Notifier.copyToClipboard(context, "OTP", otp) }
             }
+            if (otp != null) OtpWidget.refresh(context)
             if (ChatState.isMuted(threadId)) return@runAsync // muted chat: stored, no notification
             Notifier.showIncoming(context, threadId, address, title, body, tab, result, prefs.silentPromotions, smsId, scam, prefs.hideOtpOnLock)
         }
@@ -148,7 +150,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 val address = intent.getStringExtra(EXTRA_ADDRESS) ?: return
                 Notifier.cancel(context, threadId)
                 runAsync {
-                    context.sift.db.meta().block(app.sift.sms.data.BlockedSender(app.sift.sms.data.normalizeAddress(address)))
+                    repo.blockSender(address, context.sift.settings.current.phoneBlock)
                     repo.markRead(threadId)
                 }
                 Toast.makeText(context, "Sender blocked", Toast.LENGTH_SHORT).show()
@@ -157,7 +159,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 val smsId = intent.getLongExtra(EXTRA_SMS_ID, -1)
                 Notifier.cancel(context, threadId)
                 if (smsId > 0) runAsync { repo.deleteMessage(smsId) }
-                Toast.makeText(context, "Message deleted", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Moved to Bin", Toast.LENGTH_SHORT).show()
             }
             ACTION_MARK_DONE -> {
                 val smsId = intent.getLongExtra(EXTRA_SMS_ID, -1)

@@ -609,6 +609,63 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
 
     suspend fun shouldBlock(address: String, body: String) = isBlocked(address, body)
 
+    /** Blocks in Sift and, for phone numbers, in the phone's own block list (calls + SMS) when [phoneLevel]. */
+    suspend fun blockSender(address: String, phoneLevel: Boolean) = withContext(Dispatchers.IO) {
+        db.meta().block(BlockedSender(normalizeAddress(address)))
+        if (phoneLevel && isPhoneNumber(address)) runCatching {
+            if (android.provider.BlockedNumberContract.canCurrentUserBlockNumbers(context)) {
+                cr.insert(
+                    android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI,
+                    ContentValues().apply { put(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, address) },
+                )
+            }
+        }
+    }
+
+    suspend fun unblockSender(address: String) = withContext(Dispatchers.IO) {
+        db.meta().unblock(normalizeAddress(address)); db.meta().unblock(address)
+        if (isPhoneNumber(address)) runCatching {
+            if (android.provider.BlockedNumberContract.canCurrentUserBlockNumbers(context)) {
+                android.provider.BlockedNumberContract.unblock(context, address)
+                val ten = address.filter(Char::isDigit).takeLast(10)
+                if (ten.length == 10) {
+                    android.provider.BlockedNumberContract.unblock(context, ten)
+                    android.provider.BlockedNumberContract.unblock(context, "+91$ten")
+                }
+            }
+        }
+    }
+
+    private fun isPhoneNumber(address: String) = address.none { it.isLetter() } && address.count { it.isDigit() } >= 6
+
+    /** Moves promotional SMS older than [days] days to Bin as one "Auto-cleaned promotions" item. Starred ones stay. */
+    suspend fun cleanPromotions(days: Int): Int = withContext(Dispatchers.IO) {
+        if (days <= 0 || !has(Manifest.permission.READ_SMS)) return@withContext 0
+        val cutoff = System.currentTimeMillis() - days * 86_400_000L
+        val starred = db.meta().starredIdsOnce().toSet()
+        val overrides = db.meta().overrides().associateBy { it.threadId }
+        val ids = cr.query(
+            Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+            "${Telephony.Sms.DATE} < ?", arrayOf(cutoff.toString()), null,
+        ).mapAll { c ->
+            val id = c.long(Telephony.Sms._ID)
+            if (id in starred) return@mapAll null
+            val sender = MessageClassifier.parseSender(c.str(Telephony.Sms.ADDRESS).orEmpty())
+            if (sender.type != MessageClassifier.SenderType.BUSINESS) return@mapAll null
+            val tab = overrides[c.long(Telephony.Sms.THREAD_ID)]?.tab?.let { runCatching { MessageClassifier.Tab.valueOf(it) }.getOrNull() }
+                ?: MessageClassifier.tabFor(sender, c.str(Telephony.Sms.BODY).orEmpty())
+            if (tab == MessageClassifier.Tab.PROMOTIONS) id else null
+        }.filterNotNull()
+        if (ids.isEmpty()) return@withContext 0
+        val batch = "p-" + java.util.UUID.randomUUID()
+        ids.chunked(400).forEach { chunk ->
+            val inList = chunk.joinToString(",")
+            moveToBin("${Telephony.Sms._ID} IN ($inList)", emptyArray(), batch, wholeChat = false)
+            runCatching { cr.delete(Telephony.Sms.CONTENT_URI, "${Telephony.Sms._ID} IN ($inList)", null) }
+        }
+        ids.size
+    }
+
     @android.annotation.SuppressLint("MissingPermission")
     fun sims(): List<SimInfo> {
         if (!has(Manifest.permission.READ_PHONE_STATE)) return emptyList()

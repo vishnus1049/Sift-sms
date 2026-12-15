@@ -7,4 +7,7 @@
     <color name="icon_bg_mint">#D9F2EA</color>
     <color name="icon_bg_graphite">#1C1C1E</color>
     <color name="notif_accent">#3F51B5</color>
+    <color name="widget_bg">#F4F5FB</color>
+    <color name="widget_text">#1A1C2A</color>
+    <color name="widget_sub">#5C6078</color>
 </resources>

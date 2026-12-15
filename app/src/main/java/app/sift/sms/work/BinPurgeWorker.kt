@@ -9,10 +9,12 @@ import androidx.work.WorkerParameters
 import app.sift.sms.sift
 import java.util.concurrent.TimeUnit
 
-/** Once a day, permanently deletes messages that have been in the bin for more than 30 days. */
+/** Daily housekeeping: auto-clean old promotions into Bin, and permanently delete Bin items older than 30 days. */
 class BinPurgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        applicationContext.sift.repo.purgeBin()
+        val app = applicationContext.sift
+        runCatching { app.repo.cleanPromotions(app.settings.current.promoCleanDays) }
+        app.repo.purgeBin()
         return Result.success()
     }
 

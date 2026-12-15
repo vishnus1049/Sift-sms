@@ -170,6 +170,12 @@
                 android:resource="@xml/mms_paths" />
         </provider>
         <receiver android:name=".receiver.NotificationActionReceiver" android:exported="false" />
+        <receiver android:name=".widget.OtpWidget" android:exported="false" android:label="Sift OTP">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_otp_info" />
+        </receiver>
         <receiver android:name=".work.ScheduledSmsReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

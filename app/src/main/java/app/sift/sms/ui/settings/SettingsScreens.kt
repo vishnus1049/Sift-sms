@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
@@ -146,6 +147,8 @@ private fun FlatRow(
         HorizontalDivider(Modifier.padding(start = 72.dp, end = 22.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
+
+private val PROMO_CLEAN = linkedMapOf(0 to "Off", 7 to "7 days", 15 to "15 days", 30 to "30 days")
 
 @Composable
 private fun ChoiceDialog(title: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
@@ -259,6 +262,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
             item { FlatRow(Icons.Outlined.Rule, "Message rules", "Senders moved to a tab, blocked senders and words", onClick = openRules) }
             item {
+                FlatRow(Icons.Outlined.Block, "Block at phone level too", "Blocked numbers also can't call or text you in any app", checked = p.phoneBlock,
+                    onClick = { vm.updatePrefs { it.copy(phoneBlock = !it.phoneBlock) } })
+            }
+            item {
+                FlatRow(Icons.Outlined.DeleteSweep, "Clean up old promotions", "Move offers & marketing SMS to Bin after",
+                    value = PROMO_CLEAN[p.promoCleanDays] ?: "Off", onClick = { dialog = "promoClean" })
+            }
+            item {
                 FlatRow(Icons.Outlined.VisibilityOff, "Hide blocked messages", "Keep them in Spam & blocked only", checked = p.hideBlocked,
                     onClick = { vm.updatePrefs { it.copy(hideBlocked = !it.hideBlocked) } })
             }
@@ -297,6 +308,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
 
             item { SectionHeader("Security") }
             item {
+                FlatRow(Icons.Outlined.Lock, "App lock", "Ask for fingerprint or screen lock to open Sift", checked = p.appLock, onClick = {
+                    val act = ctx as? FragmentActivity ?: return@FlatRow
+                    Security.authenticate(act, if (p.appLock) "Turn off app lock" else "Turn on app lock") { ok ->
+                        if (ok) vm.updatePrefs { it.copy(appLock = !it.appLock) }
+                    }
+                })
+            }
+            if (!p.appLock) item {
                 FlatRow(Icons.Outlined.Security, "Lock Finance", "Ask for fingerprint or screen lock to open Finance", checked = p.financeLock, onClick = {
                     val act = ctx as? FragmentActivity ?: return@FlatRow
                     Security.authenticate(act, if (p.financeLock) "Turn off Finance lock" else "Turn on Finance lock") { ok ->
@@ -368,6 +387,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             title = { Text("App icon") },
             text = { IconPicker() },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Done") } },
+        )
+        "promoClean" -> ChoiceDialog(
+            "Clean up old promotions", PROMO_CLEAN.entries.map { it.key.toString() to it.value },
+            p.promoCleanDays.toString(), { k -> vm.updatePrefs { it.copy(promoCleanDays = k.toInt()) } }, { dialog = null },
         )
         "replies" -> QuickRepliesDialog(p.quickReplyList, onSave = { list -> vm.updatePrefs { it.copy(quickReplyList = list) } }, onDismiss = { dialog = null })
     }
