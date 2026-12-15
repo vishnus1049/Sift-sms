@@ -1,15 +1,38 @@
 # Sift – Privacy Policy
 
-_Last updated: 20 November 2026_
+_Last updated: 15 December 2026 · Developer: VsTechLabs_
 
-Sift is an SMS app. It reads, stores, sends and deletes SMS/MMS on your device because it is your default SMS app.
+Sift is an SMS app. Because it is your default SMS app, it reads, stores, sends and deletes the SMS and MMS on your phone.
 
-**We collect nothing.** Sift has no internet permission and cannot send any data off your phone. There are no accounts, analytics, ads or third-party SDKs.
+## We collect nothing
+Sift has **no internet permission**, so it cannot send any data off your phone. There are no accounts, analytics, ads, trackers or third-party SDKs. We (VsTechLabs) never see your messages or any other data.
 
-**What stays on your device:**
-- Your messages, in Android's standard SMS storage (shared with other SMS apps you may use).
-- App settings, blocked senders/keywords, starred messages and tab choices, in the app's private storage. These are deleted when you uninstall the app.
+## What Sift does on your phone
+- **Messages** stay in Android's standard SMS/MMS storage, shared with other SMS apps you may use.
+- **Sorting, OTP detection, scam warnings, reminders and Finance** (balances, spending, categories, card bills) are worked out on the phone from your SMS. The results are never uploaded.
+- **Bin**: messages you delete are kept in Sift's private storage for 30 days so you can restore them, then deleted permanently.
+- **Settings**, blocked senders and words, starred messages, drafts, scheduled messages and reminders are kept in Sift's private storage and are removed when you uninstall Sift.
 
-**Contacts and phone state** are read only to show contact names and to let you choose a SIM when sending.
+## Permissions and why
+- **SMS / MMS**: to work as your SMS app.
+- **Contacts**: to show names and photos and to search by name.
+- **Phone state**: to show SIM names and let you choose a SIM.
+- **Notifications**: to alert you to new messages, OTPs and reminders.
+- **Alarms and start at boot**: to send scheduled SMS on time, also after a restart.
+- **Block numbers**: only if you block a sender, to add the number to the phone's block list.
+- **Fingerprint / screen lock**: only if you turn on App lock or Finance lock. Sift never sees your fingerprint.
 
-**Contact:** <your email here>
+## Links
+Tapping a link in a message (for example TRACK on a delivery update) opens it in your browser. That website's own privacy policy applies.
+
+## Backups
+"Back up to a file" saves an XML file wherever you choose. Sift does not upload it anywhere.
+
+## Children
+Sift is not directed at children under 13.
+
+## Changes
+If this policy changes, the new version will be posted here with a new date.
+
+## Contact
+Use the developer email shown on Sift's Google Play page, or open an issue at https://github.com/vishnus1049/Sift-sms/issues
