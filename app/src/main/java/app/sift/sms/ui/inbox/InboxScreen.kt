@@ -99,6 +99,8 @@ import androidx.compose.ui.text.SpanStyle
 import app.sift.sms.classify.Categories
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import app.sift.sms.ui.common.Art
+import app.sift.sms.ui.common.EmptyState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -566,7 +568,7 @@ private fun ConversationList(
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
         header?.let { h -> item(key = "header") { h() } }
-        if (list.isEmpty()) item(key = "empty") { EmptyText("Nothing here yet") }
+        if (list.isEmpty()) item(key = "empty") { EmptyState(Art.CHATS, "All clear", "No conversations in this tab yet.") }
         items(list, key = { it.threadId }) { c ->
             if (swipeActions && selected.isEmpty()) SwipeRow(c, vm, swipeLeft, swipeRight, onSwipeMove, onSwipeDelete) {
                 ConversationRow(c, isSelected = false, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) })
@@ -728,7 +730,7 @@ fun ArchivedScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> 
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         )
     }) { padding ->
-        if (archived.isEmpty()) Box(Modifier.padding(padding)) { EmptyText("No archived chats. Swipe a chat left, or select it and tap Archive.") }
+        if (archived.isEmpty()) Box(Modifier.padding(padding)) { EmptyState(Art.ARCHIVE, "Nothing archived", "Swipe a chat, or select it and tap Archive, to tuck it away here.") }
         else LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             items(archived, key = { it.threadId }) { c ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -764,7 +766,7 @@ private fun OtpSelectionBar(count: Int, allSelected: Boolean, onClose: () -> Uni
 @Composable
 private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) -> Unit, onLongPress: (OtpItem) -> Unit, onDelete: (OtpItem) -> Unit) {
     val ctx = LocalContext.current
-    if (otps.isEmpty()) { EmptyText("No OTPs in the last 48 hours"); return }
+    if (otps.isEmpty()) { EmptyState(Art.OTP, "No recent OTPs", "Codes from the last 48 hours show here with a Copy button."); return }
     val selecting = selected.isNotEmpty()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
         items(otps, key = { it.messageId }) { o ->
@@ -812,7 +814,7 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
 
 @Composable
 private fun StarredList(starred: List<StarredMessage>, openThread: (Long) -> Unit, vm: MainViewModel) {
-    if (starred.isEmpty()) { EmptyText("Long-press a message and choose Star to keep it here."); return }
+    if (starred.isEmpty()) { EmptyState(Art.STAR, "No starred messages", "Long-press a message and choose Star to keep it here."); return }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
         items(starred, key = { it.smsId }) { s ->
             Row(
@@ -967,7 +969,7 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
                 }
             }
         }
-        if (txns.isEmpty()) item { EmptyText("No bank or UPI transactions found in the last 4 months.") }
+        if (txns.isEmpty()) item { EmptyState(Art.FINANCE, "No transactions", "Bank and UPI SMS from the last 4 months show up here.", compact = true) }
         items(txns.take(300), key = { it.smsId }) { t -> TxnRow(t) { openThread(t.threadId) } }
     }
 }

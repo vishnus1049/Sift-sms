@@ -33,6 +33,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import app.sift.sms.ui.common.Art
+import app.sift.sms.ui.common.EmptyState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -89,10 +91,9 @@ fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifi
     val trips = upcoming.filter { it.isTrip }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             if (upcoming.isEmpty()) item {
-                Text(
-                    "Nothing coming up. Bill due dates (cards, EMIs, electricity, broadband), prepaid recharge expiry, " +
-                        "Amazon/Flipkart deliveries and train, flight and bus bookings from your SMS appear here automatically.",
-                    Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                EmptyState(
+                    Art.REMINDERS, "Nothing coming up",
+                    "Bill due dates, recharge expiry, deliveries and train, flight or bus trips from your SMS appear here automatically.",
                 )
             }
             if (bills.isNotEmpty()) {

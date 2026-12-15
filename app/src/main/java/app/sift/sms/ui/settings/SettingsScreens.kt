@@ -71,6 +71,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import app.sift.sms.ui.common.Art
+import app.sift.sms.ui.common.EmptyState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -526,7 +528,7 @@ fun SpamScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> Unit
         if (spam.isNotEmpty()) TextButton(onClick = { spam.forEach { vm.delete(it.threadId) } }) { Text("Delete all") }
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            if (spam.isEmpty()) item { Text("Nothing blocked", Modifier.padding(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (spam.isEmpty()) item { EmptyState(Art.SPAM, "You're protected", "No spam or blocked messages right now.") }
             items(spam, key = { it.threadId }) { c ->
                 Column {
                     Row(

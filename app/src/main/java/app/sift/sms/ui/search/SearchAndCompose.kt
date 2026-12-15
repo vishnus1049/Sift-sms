@@ -35,6 +35,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import app.sift.sms.ui.common.Art
+import app.sift.sms.ui.common.EmptyState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,7 +106,7 @@ fun SearchScreen(onBack: () -> Unit, openThread: (Long) -> Unit) {
     Scaffold(topBar = { PillField(q, { q = it }, "Search messages, names, numbers", onBack, focus) }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
             if (term.isNotEmpty() && results.isEmpty()) item {
-                Text("No matches", Modifier.padding(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                EmptyState(Art.SEARCH, "No matches", "Try a different name, number or word.")
             }
             if (results.isNotEmpty()) item {
                 Text(
