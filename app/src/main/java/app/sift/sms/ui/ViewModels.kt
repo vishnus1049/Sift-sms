@@ -1,5 +1,6 @@
 package app.sift.sms.ui
 
+import app.sift.sms.data.InboxCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
@@ -83,7 +84,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var backfillJob: Job? = null
 
-    private val inboxCache = app.sift.sms.data.InboxCache(app)
+    private val inboxCache = InboxCache(app)
     @Volatile private var freshLoaded = false
 
     init {
