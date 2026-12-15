@@ -2,6 +2,7 @@
 
 package app.sift.sms.ui.inbox
 
+import app.sift.sms.data.PendingFocus
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -119,7 +120,7 @@ fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifi
 private fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel, openThread: (Long) -> Unit, past: Boolean = false) {
     val days = r.dueEpochDay?.let { Reminders.daysUntil(it) }
     val urgent = !past && days != null && days <= 2
-    GroupedItem(index, count, onClick = { openThread(r.threadId) }) {
+    GroupedItem(index, count, onClick = { PendingFocus.set(r.threadId, r.smsId); openThread(r.threadId) }) {
         Surface(
             shape = CircleShape,
             color = if (urgent) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,

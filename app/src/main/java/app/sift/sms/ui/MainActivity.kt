@@ -1,6 +1,7 @@
 package app.sift.sms.ui
 
 import app.sift.sms.ui.common.Security
+import app.sift.sms.data.PendingFocus
 import android.Manifest
 import android.app.Application
 import android.app.role.RoleManager
@@ -83,6 +84,7 @@ class MainActivity : FragmentActivity() {
     companion object {
         const val ACTION_OPEN_THREAD = "app.sift.sms.OPEN_THREAD"
         const val EXTRA_THREAD_ID = "thread_id"
+        const val EXTRA_MESSAGE_ID = "message_id"
     }
 
     private val pendingRoute = MutableStateFlow<String?>(null)
@@ -214,7 +216,10 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         when (intent.action) {
-            ACTION_OPEN_THREAD -> intent.getLongExtra(EXTRA_THREAD_ID, -1).takeIf { it > 0 }?.let { pendingRoute.value = "thread/$it" }
+            ACTION_OPEN_THREAD -> intent.getLongExtra(EXTRA_THREAD_ID, -1).takeIf { it > 0 }?.let { t ->
+                intent.getLongExtra(EXTRA_MESSAGE_ID, 0L).takeIf { it != 0L }?.let { PendingFocus.set(t, it) }
+                pendingRoute.value = "thread/$t"
+            }
             Intent.ACTION_SENDTO, Intent.ACTION_VIEW, Intent.ACTION_SEND -> {
                 val body = intent.getStringExtra("sms_body") ?: intent.getStringExtra(Intent.EXTRA_TEXT)
                 val address = intent.data?.schemeSpecificPart?.substringBefore("?")?.split(",", ";")?.firstOrNull()?.trim()

@@ -57,12 +57,13 @@ object Notifier {
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    fun openThreadIntent(context: Context, threadId: Long): PendingIntent =
+    fun openThreadIntent(context: Context, threadId: Long, messageId: Long? = null): PendingIntent =
         PendingIntent.getActivity(
             context, threadId.toInt(),
             Intent(context, MainActivity::class.java)
                 .setAction(MainActivity.ACTION_OPEN_THREAD)
                 .putExtra(MainActivity.EXTRA_THREAD_ID, threadId)
+                .apply { messageId?.let { putExtra(MainActivity.EXTRA_MESSAGE_ID, it) } }
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -104,7 +105,7 @@ object Notifier {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setContentIntent(openThreadIntent(context, threadId))
+            .setContentIntent(openThreadIntent(context, threadId, smsId))
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setWhen(System.currentTimeMillis())
@@ -199,7 +200,7 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("OTP $otp · $title")
             .setContentText(body)
-            .setContentIntent(openThreadIntent(context, threadId))
+            .setContentIntent(openThreadIntent(context, threadId, smsId))
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setOnlyAlertOnce(true)
@@ -256,7 +257,7 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
-            .setContentIntent(openThreadIntent(context, r.threadId))
+            .setContentIntent(openThreadIntent(context, r.threadId, r.smsId))
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .addAction(0, if (r.isBill) "Mark paid" else if (r.isRecharge) "Recharged" else "Done", done)

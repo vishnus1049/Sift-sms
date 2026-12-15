@@ -2,6 +2,7 @@
 
 package app.sift.sms.ui.inbox
 
+import app.sift.sms.data.PendingFocus
 import androidx.compose.material3.Switch
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Schedule
@@ -348,7 +349,7 @@ private fun MessagesPage(
             when (MsgTab.entries[page]) {
                 MsgTab.OTP -> OtpList(
                     otps, otpSelected,
-                    onOpen = { o -> if (otpSelected.isEmpty()) openThread(o.threadId) else otpSelected = otpSelected.toggled(o.messageId) },
+                    onOpen = { o -> if (otpSelected.isEmpty()) { PendingFocus.set(o.threadId, o.messageId); openThread(o.threadId) } else otpSelected = otpSelected.toggled(o.messageId) },
                     onLongPress = { o -> otpSelected = otpSelected.toggled(o.messageId) },
                     onDelete = { o -> vm.deleteOtps(setOf(o.messageId)) },
                 )
@@ -453,7 +454,7 @@ private fun CardBillsHeader(vm: MainViewModel, openThread: (Long) -> Unit) {
         due.forEach { card ->
             val days = card.dueEpochDay?.let { it - today }
             Surface(
-                onClick = { openThread(card.threadId) },
+                onClick = { PendingFocus.set(card.threadId, card.smsId); openThread(card.threadId) },
                 shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -826,7 +827,7 @@ private fun StarredList(starred: List<StarredMessage>, openThread: (Long) -> Uni
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
         items(starred, key = { it.smsId }) { s ->
             Row(
-                Modifier.fillMaxWidth().clickable { openThread(s.threadId) }.padding(horizontal = 20.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().clickable { PendingFocus.set(s.threadId, s.smsId); openThread(s.threadId) }.padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Default.Star, null, tint = MaterialTheme.colorScheme.primary)
@@ -955,7 +956,7 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
         if (f.cards.isNotEmpty()) {
             item { Text("Credit card bills", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp)) }
             items(f.cards, key = { "card" + it.smsId }) { card ->
-                CardBillRow(card, onOpen = { openThread(card.threadId) }, onPaid = { vm.setStatementPaid(card.smsId, !card.paid) })
+                CardBillRow(card, onOpen = { PendingFocus.set(card.threadId, card.smsId); openThread(card.threadId) }, onPaid = { vm.setStatementPaid(card.smsId, !card.paid) })
             }
         }
         if (f.accounts.isNotEmpty()) {
@@ -977,7 +978,7 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
             }
         }
         if (txns.isEmpty()) item { EmptyState(Art.FINANCE, "No transactions", "Bank and UPI SMS from the last 4 months show up here.", compact = true) }
-        items(txns.take(300), key = { it.smsId }) { t -> TxnRow(t) { openThread(t.threadId) } }
+        items(txns.take(300), key = { it.smsId }) { t -> TxnRow(t) { PendingFocus.set(t.threadId, t.smsId); openThread(t.threadId) } }
         item {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.VerifiedUser, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)

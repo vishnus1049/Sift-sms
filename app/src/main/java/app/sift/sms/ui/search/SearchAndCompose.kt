@@ -2,6 +2,7 @@
 
 package app.sift.sms.ui.search
 
+import app.sift.sms.data.PendingFocus
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.text.font.FontWeight
@@ -118,7 +119,7 @@ fun SearchScreen(onBack: () -> Unit, openThread: (Long) -> Unit) {
             items(results, key = { it.message.id }) { hit ->
                 val m = hit.message
                 Row(
-                    Modifier.fillMaxWidth().clickable { openThread(m.threadId) }.padding(horizontal = 20.dp, vertical = 14.dp),
+                    Modifier.fillMaxWidth().clickable { PendingFocus.set(m.threadId, m.id); openThread(m.threadId) }.padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Avatar(hit.title, size = 48, photo = hit.photo)

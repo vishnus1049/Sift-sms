@@ -45,3 +45,10 @@ object ChatState {
         sp.edit().putStringSet("muted", n.map { it.toString() }.toSet()).apply()
     }
 }
+
+/** "Open this chat at this message": set before navigating, read once by the chat screen. */
+object PendingFocus {
+    @Volatile private var target: Pair<Long, Long>? = null
+    fun set(threadId: Long, messageId: Long) { target = threadId to messageId }
+    fun take(threadId: Long): Long? = target?.takeIf { it.first == threadId }?.second?.also { target = null }
+}

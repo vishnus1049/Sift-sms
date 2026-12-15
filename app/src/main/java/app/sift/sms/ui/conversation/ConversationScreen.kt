@@ -2,6 +2,12 @@
 
 package app.sift.sms.ui.conversation
 
+import app.sift.sms.data.PendingFocus
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -210,8 +216,23 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                 }
             }
         }
+        // Opened from a transaction, OTP, reminder or search result: jump to that message and flash it.
+        val listState = rememberLazyListState()
+        var focusId by remember { mutableStateOf(PendingFocus.take(vm.threadId)) }
+        var flashId by remember { mutableStateOf<Long?>(null) }
+        LaunchedEffect(messages, focusId) {
+            val id = focusId ?: return@LaunchedEffect
+            val idx = reversed.indexOfFirst { it.id == id }
+            if (idx < 0) return@LaunchedEffect // not loaded yet
+            focusId = null
+            listState.scrollToItem(idx, scrollOffset = -220)
+            flashId = id
+            kotlinx.coroutines.delay(2200)
+            flashId = null
+        }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
+            state = listState,
             reverseLayout = true,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
         ) {
@@ -222,7 +243,11 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                 val day = dayOf(m.date)
                 val joinOlder = older != null && older.incoming == m.incoming && dayOf(older.date) == day && m.date - older.date < 5 * 60_000
                 val joinNewer = newer != null && newer.incoming == m.incoming && dayOf(newer.date) == day && newer.date - m.date < 5 * 60_000
-                Column {
+                val flash by animateColorAsState(
+                    if (flashId == m.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent,
+                    animationSpec = tween(500), label = "flash",
+                )
+                Column(Modifier.clip(RoundedCornerShape(26.dp)).background(flash)) {
                     if (older == null || dayOf(older.date) != day) DaySeparator(m.date)
                     Bubble(m, joinOlder, joinNewer, isStarred = m.id in starred, vm = vm, onRetry = { vm.retry(m, subId) })
                 }
