@@ -2,6 +2,9 @@
 
 package app.sift.sms.ui.inbox
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.OutlinedTextField
+import app.sift.sms.work.Reminders
 import app.sift.sms.data.PendingFocus
 import androidx.compose.material3.Switch
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -896,14 +899,90 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
     }
 }
 
+private val FIN_TABS = listOf("Overview", "Transactions", "Accounts", "Bills")
+
 @Composable
 private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: MainViewModel, openAccount: (String) -> Unit) {
     val prefs by vm.prefs.collectAsStateWithLifecycle()
-    val showBalance = prefs.showBalance
+    val upcoming by vm.upcoming.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var filter by rememberSaveable { mutableIntStateOf(0) } // 0 all, 1 spent, 2 received
     var catFilter by rememberSaveable { mutableStateOf<String?>(null) }
-    val txns = (when (filter) { 1 -> f.txns.filter { it.debit }; 2 -> f.txns.filter { !it.debit }; else -> f.txns })
-        .let { l -> catFilter?.let { c -> l.filter { it.category == c } } ?: l }
+    var query by rememberSaveable { mutableStateOf("") }
+    val cardIds = remember(f) { f.cards.map { it.smsId }.toSet() }
+    val bills = upcoming.filter { (it.isBill || it.isRecharge) && it.smsId !in cardIds }
+    val dueCards = f.cards.count { !it.paid }
+    val openTxn: (Txn) -> Unit = { t -> PendingFocus.set(t.threadId, t.smsId); openThread(t.threadId) }
+
+    Column(Modifier.fillMaxSize()) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(bottom = 8.dp),
+        ) {
+            items(FIN_TABS.size) { i ->
+                PillTab(FIN_TABS[i], selected = tab == i, dot = i == 3 && (dueCards > 0 || bills.any { Reminders.daysUntil(it.dueEpochDay ?: 0) in 0..3 })) { tab = i }
+            }
+        }
+        when (tab) {
+            0 -> FinanceOverviewTab(f, openTxn, onCategory = { c -> catFilter = c; filter = 1; tab = 1 }, onSeeAll = { tab = 1 })
+            1 -> FinanceTxnTab(f, filter, { filter = it }, catFilter, { catFilter = it }, query, { query = it }, openTxn)
+            2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+                if (f.accounts.isEmpty()) item { EmptyState(Art.FINANCE, "No accounts yet", "Bank, card and UPI SMS will add your accounts here.") }
+                else {
+                    val bank = f.accounts.filter { !it.isCard }.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }
+                    val debitCards = f.accounts.filter { it.isCard && !it.isCredit }.sortedByDescending { it.lastActivity }
+                    val creditCards = f.accounts.filter { it.isCredit }.sortedByDescending { it.lastActivity }
+                    item { BalanceHeader(f, prefs.showBalance, onToggle = { vm.updatePrefs { p -> p.copy(showBalance = !p.showBalance) } }) }
+                    listOf(
+                        Triple("Accounts", Icons.Outlined.AccountBalance, bank),
+                        Triple("Debit cards", Icons.Outlined.CreditCard, debitCards),
+                        Triple("Credit cards", Icons.Outlined.CreditCard, creditCards),
+                    ).filter { it.third.isNotEmpty() }.forEach { (label, icon, list) ->
+                        item(key = "sec$label") { AccountSection(label, icon) }
+                        items(list, key = { it.key }) { a -> AccountRow(a, prefs.showBalance) { openAccount(a.key) } }
+                    }
+                    item { PrivacyNote() }
+                }
+            }
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+                if (f.cards.isEmpty() && bills.isEmpty()) item {
+                    EmptyState(Art.REMINDERS, "No bills due", "Credit card statements, EMIs, utility bills and recharge expiry from your SMS show here.")
+                }
+                if (f.cards.isNotEmpty()) {
+                    item { FinSectionTitle("Credit card bills") }
+                    items(f.cards, key = { "card" + it.smsId }) { card ->
+                        CardBillRow(card, onOpen = { PendingFocus.set(card.threadId, card.smsId); openThread(card.threadId) }, onPaid = { vm.setStatementPaid(card.smsId, !card.paid) })
+                    }
+                }
+                if (bills.isNotEmpty()) {
+                    item { FinSectionTitle("EMIs, bills & recharges") }
+                    itemsIndexed(bills, key = { _, r -> "b" + r.smsId }) { i, r -> ReminderRow(r, i, bills.size, vm, openThread) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinSectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 8.dp))
+}
+
+@Composable
+private fun PrivacyNote() {
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.VerifiedUser, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            "Worked out on this phone from your SMS. Sift has no internet access, so nothing is uploaded or shared.",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun FinanceOverviewTab(f: FinanceOverview, openTxn: (Txn) -> Unit, onCategory: (String) -> Unit, onSeeAll: () -> Unit) {
     val zone = java.time.ZoneId.systemDefault()
     val monthStart = remember { LocalDate.now().withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli() }
     val byCategory = remember(f) {
@@ -924,7 +1003,7 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
     val onCard = MaterialTheme.colorScheme.onPrimaryContainer
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item {
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Column(Modifier.padding(22.dp)) {
                     Text("Spent in $month", color = onCard, fontSize = 14.sp)
                     Text(rupees(f.monthSpent), style = MaterialTheme.typography.displaySmall, color = onCard)
@@ -947,58 +1026,78 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
             }
         }
         if (byCategory.isNotEmpty()) {
-            item { Text("Where it went in $month", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp)) }
+            item { FinSectionTitle("Where it went in $month") }
             val top = byCategory.first().value
             items(byCategory, key = { "cat" + it.key }) { (cat, amt) ->
-                CategoryBar(cat, amt, amt / top, selected = catFilter == cat) { catFilter = if (catFilter == cat) null else cat }
+                CategoryBar(cat, amt, amt / top, selected = false) { onCategory(cat) }
             }
         }
         if (months.any { it.second > 0 }) item { MonthlyTrend(months) }
-        if (f.cards.isNotEmpty()) {
-            item { Text("Credit card bills", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 6.dp)) }
-            items(f.cards, key = { "card" + it.smsId }) { card ->
-                CardBillRow(card, onOpen = { PendingFocus.set(card.threadId, card.smsId); openThread(card.threadId) }, onPaid = { vm.setStatementPaid(card.smsId, !card.paid) })
-            }
-        }
-        if (f.accounts.isNotEmpty()) {
-            val bank = f.accounts.filter { !it.isCard }.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }
-            val debitCards = f.accounts.filter { it.isCard && !it.isCredit }.sortedByDescending { it.lastActivity }
-            val creditCards = f.accounts.filter { it.isCredit }.sortedByDescending { it.lastActivity }
-            item { BalanceHeader(f, showBalance, onToggle = { vm.updatePrefs { p -> p.copy(showBalance = !p.showBalance) } }) }
-            listOf(
-                Triple("Accounts", Icons.Outlined.AccountBalance, bank),
-                Triple("Debit cards", Icons.Outlined.CreditCard, debitCards),
-                Triple("Credit cards", Icons.Outlined.CreditCard, creditCards),
-            ).filter { it.third.isNotEmpty() }.forEach { (label, icon, list) ->
-                item(key = "sec$label") { AccountSection(label, icon) }
-                items(list, key = { it.key }) { a -> AccountRow(a, showBalance) { openAccount(a.key) } }
-            }
-            item { Spacer(Modifier.height(8.dp)) }
-        }
         item {
-            Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 22.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Transactions", style = MaterialTheme.typography.titleMedium)
-                    catFilter?.let { c ->
-                        Text("$c  ✕", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { catFilter = null })
+            Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Latest transactions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = onSeeAll) { Text("See all") }
+            }
+        }
+        if (f.txns.isEmpty()) item { EmptyState(Art.FINANCE, "No transactions", "Bank and UPI SMS from the last 4 months show up here.", compact = true) }
+        items(f.txns.take(5), key = { "r" + it.smsId }) { t -> TxnRow(t) { openTxn(t) } }
+        item { PrivacyNote() }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FinanceTxnTab(
+    f: FinanceOverview, filter: Int, setFilter: (Int) -> Unit, catFilter: String?, setCat: (String?) -> Unit,
+    query: String, setQuery: (String) -> Unit, openTxn: (Txn) -> Unit,
+) {
+    val q = query.trim()
+    val txns = remember(f, filter, catFilter, q) {
+        (when (filter) { 1 -> f.txns.filter { it.debit }; 2 -> f.txns.filter { !it.debit }; else -> f.txns })
+            .let { l -> catFilter?.let { c -> l.filter { it.category == c } } ?: l }
+            .let { l ->
+                if (q.isEmpty()) l else l.filter { t ->
+                    (t.merchant ?: "").contains(q, true) || t.bank.contains(q, true) || t.category.contains(q, true) ||
+                        t.amount.toLong().toString().startsWith(q.filter(Char::isDigit).ifEmpty { "\u0000" })
+                }
+            }
+    }
+    val cats = remember(f) { f.txns.filter { it.debit }.map { it.category }.distinct().sortedBy { Categories.ALL.indexOf(it).let { i -> if (i < 0) 99 else i } } }
+    val monthFmt = remember { java.text.SimpleDateFormat("MMMM yyyy", Locale.ENGLISH) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        stickyHeader(key = "filters") {
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                    OutlinedTextField(
+                        query, setQuery, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        placeholder = { Text("Search payee, bank or amount") }, singleLine = true, shape = CircleShape,
+                        leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { setQuery("") }) { Icon(Icons.Default.Close, "Clear") } }) else null,
+                    )
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        items(3) { i ->
+                            FilterChip(selected = filter == i, onClick = { setFilter(i) }, label = { Text(listOf("All", "Spent", "Received")[i]) }, shape = CircleShape)
+                        }
+                        items(cats.size) { i ->
+                            val c = cats[i]
+                            FilterChip(selected = catFilter == c, onClick = { setCat(if (catFilter == c) null else c) }, label = { Text(c) }, shape = CircleShape)
+                        }
                     }
                 }
-                listOf("All", "Spent", "Received").forEachIndexed { i, l ->
-                    FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) }, shape = CircleShape, modifier = Modifier.padding(start = 6.dp))
-                }
             }
         }
-        if (txns.isEmpty()) item { EmptyState(Art.FINANCE, "No transactions", "Bank and UPI SMS from the last 4 months show up here.", compact = true) }
-        items(txns.take(300), key = { it.smsId }) { t -> TxnRow(t) { PendingFocus.set(t.threadId, t.smsId); openThread(t.threadId) } }
-        item {
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.VerifiedUser, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "Worked out on this phone from your SMS. Sift has no internet access, so nothing is uploaded or shared.",
-                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        if (txns.isEmpty()) item { EmptyState(Art.SEARCH, "No matching transactions", "Try another filter or search.", compact = true) }
+        txns.take(500).groupBy { monthFmt.format(java.util.Date(it.date)) }.forEach { (m, list) ->
+            item(key = "m$m") {
+                Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(m, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    val out = list.filter { it.debit && Categories.countsAsSpending(it.category) }.sumOf { it.amount }
+                    val inn = list.filter { !it.debit }.sumOf { it.amount }
+                    if (out > 0) Text("−" + rupees(out), fontSize = 13.sp, color = Debit)
+                    if (inn > 0) Text("  +" + rupees(inn), fontSize = 13.sp, color = Credit)
+                }
             }
+            items(list, key = { it.smsId }) { t -> TxnRow(t) { openTxn(t) } }
         }
     }
 }

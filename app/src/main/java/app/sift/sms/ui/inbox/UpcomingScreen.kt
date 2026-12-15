@@ -117,7 +117,7 @@ fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifi
 }
 
 @Composable
-private fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel, openThread: (Long) -> Unit, past: Boolean = false) {
+internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel, openThread: (Long) -> Unit, past: Boolean = false) {
     val days = r.dueEpochDay?.let { Reminders.daysUntil(it) }
     val urgent = !past && days != null && days <= 2
     GroupedItem(index, count, onClick = { PendingFocus.set(r.threadId, r.smsId); openThread(r.threadId) }) {
