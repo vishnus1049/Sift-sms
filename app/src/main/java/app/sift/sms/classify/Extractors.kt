@@ -187,7 +187,37 @@ object Extractors {
         val balance: Double?,
         val balanceIsLimit: Boolean,
         val merchant: String?,
+        /** ISO code; "INR" for rupee amounts. Foreign-card spends keep their own currency (no internet → no conversion). */
+        val currency: String = "INR",
+    ) {
+        val isInr: Boolean get() = currency == "INR"
+    }
+
+    /** Foreign-currency amount: "USD 25.00", "EUR 9.99", "$12". */
+    private val FX_RX = Regex(
+        """(?<![A-Za-z])(USD|EUR|GBP|AED|SGD|AUD|CAD|JPY|CHF|SAR|QAR|OMR|KWD|BHD|MYR|THB|HKD|NZD|CNY|LKR|NPR|\$|€|£)\s*([\d,]+(?:\.\d{1,2})?)""",
     )
+
+    /** Text spans that hold a balance or available limit — amounts there are never the transaction amount. */
+    private fun balanceZones(text: String): List<IntRange> = BAL_KEY.findAll(text).mapNotNull { k ->
+        // From the keyword to the end of the first amount that follows it (within 70 chars).
+        val from = k.range.last + 1
+        val after = text.substring(from, minOf(text.length, from + 70))
+        val m = listOfNotNull(MONEY_RX.find(after), FX_RX.find(after)).minByOrNull { it.range.first } ?: return@mapNotNull null
+        k.range.first..(from + m.range.last)
+    }.toList()
+
+    /** Human label for an amount: "₹2,340.50" or "USD 25". */
+    fun formatAmount(amount: Double, currency: String): String {
+        if (currency == "INR") {
+            val f = java.text.NumberFormat.getCurrencyInstance(java.util.Locale("en", "IN"))
+            f.maximumFractionDigits = if (amount % 1.0 == 0.0) 0 else 2
+            return f.format(amount)
+        }
+        val code = when (currency) { "$" -> "USD"; "€" -> "EUR"; "£" -> "GBP"; else -> currency }
+        val n = if (amount % 1.0 == 0.0) "%,.0f".format(amount) else "%,.2f".format(amount)
+        return "$code $n"
+    }
 
     private val BANKS = mapOf(
         "HDFCBK" to "HDFC Bank", "HDFCBN" to "HDFC Bank", "ICICIB" to "ICICI Bank", "ICICIT" to "ICICI Bank",
@@ -235,7 +265,12 @@ object Extractors {
 
     /** Debit/credit details from a bank, card or UPI SMS. Returns null if it isn't a money movement. */
     fun transaction(text: String): TxnInfo? {
-        val amountMatch = MONEY_RX.find(text) ?: return null
+        val zones = balanceZones(text)
+        fun inBalance(i: Int) = zones.any { i in it }
+        // The transaction amount is never the one after "Avl Bal" / "Avbl Limit".
+        val amountMatch = MONEY_RX.findAll(text).firstOrNull { !inBalance(it.range.first) }
+        val fxMatch = FX_RX.findAll(text).firstOrNull { !inBalance(it.range.first) }
+        if (amountMatch == null && fxMatch == null) return null
         val debitAt = DEBIT_RX.find(text)?.range?.first
         val creditAt = CREDIT_RX.find(text)?.range?.first
         if (debitAt == null && creditAt == null) return null
@@ -244,8 +279,11 @@ object Extractors {
             debitAt == null -> false
             else -> debitAt <= creditAt
         }
-        val amount = VERB_AMOUNT.find(text)?.groupValues?.get(1)?.let(::money)?.takeIf { it > 0 }
-            ?: money(amountMatch.groupValues[1]) ?: return null
+        val useFx = fxMatch != null && (amountMatch == null || fxMatch.range.first < amountMatch.range.first)
+        val currency = if (useFx) fxMatch!!.groupValues[1].let { when (it) { "$" -> "USD"; "€" -> "EUR"; "£" -> "GBP"; else -> it } } else "INR"
+        val amount = if (useFx) money(fxMatch!!.groupValues[2])?.takeIf { it > 0 } ?: return null
+        else VERB_AMOUNT.find(text)?.takeIf { !inBalance(it.range.first) }?.groupValues?.get(1)?.let(::money)?.takeIf { it > 0 }
+            ?: money(amountMatch!!.groupValues[1]) ?: return null
         val tailMatch = TAIL.find(text)
         val tail = tailMatch?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
         val isCard = tailMatch?.value?.contains("card", ignoreCase = true) == true ||
@@ -262,7 +300,7 @@ object Extractors {
         val merchant = MERCHANT_RX.asSequence().mapNotNull { rx ->
             rx.find(text)?.groupValues?.get(1)?.trim()?.trimEnd('.', ',')
         }.firstOrNull { it.length >= 2 && !MERCHANT_STOP.containsMatchIn(it) && it.any(Char::isLetter) }
-        return TxnInfo(amount, debit, tail, isCard, balance, isLimit, merchant)
+        return TxnInfo(amount, debit, tail, isCard, balance, isLimit, merchant, currency)
     }
 
     /** Balance-only messages ("Avl Bal in A/c XX4417 is INR 52,310.77"). */

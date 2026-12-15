@@ -77,3 +77,22 @@ class MandateTest {
         org.junit.Assert.assertNull(Extractors.mandate("Rs.179.00 debited for Spotify India mandate UMN abc@apl on 17-12-26", today))
     }
 }
+
+class ForexAndBalanceTest {
+    @org.junit.Test
+    fun usdSpendIgnoresAvailableLimit() {
+        val t = Extractors.transaction(
+            "Congratulations, Zero Forex Markup availed! USD 25.00 spent on your IDFC FIRST Bank Credit Card ending XX2740 at GOOGLE*PLAY on 15 DEC 2026 at 08:10 PM. Avbl Limit: INR 341771.03.",
+        )!!
+        org.junit.Assert.assertEquals("USD", t.currency)
+        org.junit.Assert.assertEquals(25.0, t.amount, 0.001)
+        org.junit.Assert.assertEquals(341771.03, t.balance!!, 0.001)
+    }
+
+    @org.junit.Test
+    fun balanceFirstMessageUsesDebitAmount() {
+        val t = Extractors.transaction("Avl Bal INR 10,000.00 in A/c XX1234. INR 250.00 debited for UPI txn to ZOMATO")!!
+        org.junit.Assert.assertEquals("INR", t.currency)
+        org.junit.Assert.assertEquals(250.0, t.amount, 0.001)
+    }
+}

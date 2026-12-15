@@ -111,7 +111,12 @@ data class Txn(
     val merchant: String?,
     val mode: String? = null,
     val category: String = Categories.OTHER,
-)
+    val currency: String = "INR",
+) {
+    /** Only rupee amounts go into totals; foreign spends are listed in their own currency. */
+    val isInr: Boolean get() = currency == "INR"
+    val label: String get() = Extractors.formatAmount(amount, currency)
+}
 
 data class CardBill(
     val smsId: Long,
@@ -378,6 +383,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 val r = MessageClassifier.classify(sender, c.getString(1).orEmpty())
                 val money = r.money ?: continue
                 if (r.category != MessageClassifier.Category.TRANSACTION) continue
+                if (money.currency != "INR") continue
                 val amt = money.amount.replace(",", "").toDoubleOrNull() ?: continue
                 when (money.direction) {
                     MessageClassifier.Direction.DEBIT -> { spent += amt; count++ }
@@ -453,9 +459,10 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                     tail = t.accountTail; isCard = t.isCard; balance = t.balance; isLimit = t.balanceIsLimit
                     val mode = Extractors.paymentMode(body)
                     val cat = Categories.of(t.merchant, body, mode, t.debit)
-                    txns += Txn(c.getLong(0), threadId, date, bank, tail, isCard, t.amount, t.debit, t.merchant, mode, cat)
+                    txns += Txn(c.getLong(0), threadId, date, bank, tail, isCard, t.amount, t.debit, t.merchant, mode, cat, t.currency)
                     val isSpend = Categories.countsAsSpending(cat)
                     when {
+                        !t.isInr -> {}
                         date >= thisMonth && t.debit && !isSpend -> {}
                         date >= lastMonth && date < thisMonth && t.debit && !isSpend -> {}
                         date >= thisMonth && t.debit -> spent += t.amount
@@ -500,7 +507,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         fun key(s: String) = s.lowercase().replace(Regex("[^a-z]"), "").removeSuffix("india").take(14)
         val today = java.time.LocalDate.now()
         val zone = java.time.ZoneId.systemDefault()
-        val fromDebits = txns.filter { it.debit && it.category == Categories.SUBS && it.merchant != null }.map { t ->
+        val fromDebits = txns.filter { it.debit && it.isInr && it.category == Categories.SUBS && it.merchant != null }.map { t ->
             val d = java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()
             Subscription(t.merchant!!, t.amount, t.date, d.plusMonths(1).toEpochDay(), false, t.threadId, t.smsId)
         }

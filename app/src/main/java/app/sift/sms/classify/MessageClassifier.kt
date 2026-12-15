@@ -68,7 +68,7 @@ object MessageClassifier {
         RegexOption.IGNORE_CASE,
     )
 
-    data class Money(val amount: String, val direction: Direction?)
+    data class Money(val amount: String, val direction: Direction?, val currency: String = "INR")
 
     data class Result(
         val category: Category,
@@ -157,8 +157,12 @@ object MessageClassifier {
     }
 
     fun extractMoney(body: String): Money? {
-        val m = AMOUNT.find(body) ?: return null
-        val amount = m.groupValues[1].trimEnd(',', '.')
+        val t = Extractors.transaction(body)
+        val m = AMOUNT.find(body)
+        val currency = t?.currency ?: "INR"
+        // Prefer the parsed transaction amount: it skips "Avl Bal"/"Avbl Limit" figures and reads USD/EUR spends.
+        val amount = t?.amount?.let { if (it % 1.0 == 0.0) it.toLong().toString() else "%.2f".format(it) }
+            ?: m?.groupValues?.get(1)?.trimEnd(',', '.') ?: return null
         if (amount.none { it.isDigit() }) return null
         val debitAt = DEBIT.find(body)?.range?.first ?: Int.MAX_VALUE
         val creditAt = CREDIT.find(body)?.range?.first ?: Int.MAX_VALUE
@@ -170,6 +174,6 @@ object MessageClassifier {
             debitAt <= creditAt -> Direction.DEBIT
             else -> Direction.CREDIT
         }
-        return Money(amount, dir)
+        return Money(amount, dir, currency)
     }
 }

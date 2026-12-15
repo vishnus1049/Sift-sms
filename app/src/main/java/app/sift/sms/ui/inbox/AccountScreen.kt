@@ -132,11 +132,11 @@ fun AccountScreen(vm: MainViewModel, key: String, onBack: () -> Unit, openThread
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                             Column {
                                 Text("In · 4 months", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f))
-                                Text(rupees(all.filter { !it.debit }.sumOf { it.amount }), fontWeight = FontWeight.SemiBold, color = Credit)
+                                Text(rupees(all.filter { !it.debit && it.isInr }.sumOf { it.amount }), fontWeight = FontWeight.SemiBold, color = Credit)
                             }
                             Column {
                                 Text("Out · 4 months", fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f))
-                                Text(rupees(all.filter { it.debit }.sumOf { it.amount }), fontWeight = FontWeight.SemiBold, color = Debit)
+                                Text(rupees(all.filter { it.debit && it.isInr }.sumOf { it.amount }), fontWeight = FontWeight.SemiBold, color = Debit)
                             }
                         }
                         Text(
@@ -183,7 +183,7 @@ private fun AccountTxnRow(t: Txn, dayFmt: SimpleDateFormat, onClick: () -> Unit)
                 if (sub.isNotEmpty()) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                (if (t.debit) "− " else "+ ") + rupees(t.amount), color = if (t.debit) Debit else Credit,
+                (if (t.debit) "− " else "+ ") + t.label, color = if (t.debit) Debit else Credit,
                 fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
             )
         }

@@ -1166,7 +1166,7 @@ private fun FinanceOverviewTab(f: FinanceOverview, openTxn: (Txn) -> Unit, onCat
     val monthStart = remember { LocalDate.now().withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli() }
     val byCategory = remember(f) {
         f.txns.filter { it.debit && it.date >= monthStart && Categories.countsAsSpending(it.category) }
-            .groupBy { it.category }.mapValues { e -> e.value.sumOf { it.amount } }
+            .filter { it.isInr }.groupBy { it.category }.mapValues { e -> e.value.sumOf { it.amount } }
             .entries.sortedByDescending { it.value }
     }
     val months = remember(f) {
@@ -1175,7 +1175,7 @@ private fun FinanceOverviewTab(f: FinanceOverview, openTxn: (Txn) -> Unit, onCat
             val m = now.minusMonths(back.toLong())
             val from = m.atStartOfDay(zone).toInstant().toEpochMilli()
             val to = m.plusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            m to f.txns.filter { it.debit && it.date in from until to && Categories.countsAsSpending(it.category) }.sumOf { it.amount }
+            m to f.txns.filter { it.debit && it.isInr && it.date in from until to && Categories.countsAsSpending(it.category) }.sumOf { it.amount }
         }
     }
     val month = LocalDate.now().month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
@@ -1270,8 +1270,8 @@ private fun FinanceTxnTab(
             item(key = "m$m") {
                 Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(m, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    val out = list.filter { it.debit && Categories.countsAsSpending(it.category) }.sumOf { it.amount }
-                    val inn = list.filter { !it.debit }.sumOf { it.amount }
+                    val out = list.filter { it.debit && it.isInr && Categories.countsAsSpending(it.category) }.sumOf { it.amount }
+                    val inn = list.filter { !it.debit && it.isInr }.sumOf { it.amount }
                     if (out > 0) Text("−" + rupees(out), fontSize = 13.sp, color = Debit)
                     if (inn > 0) Text("  +" + rupees(inn), fontSize = 13.sp, color = Credit)
                 }
@@ -1486,6 +1486,6 @@ private fun TxnRow(t: Txn, onClick: () -> Unit) {
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        Text((if (t.debit) "−" else "+") + rupees(t.amount), color = if (t.debit) Debit else Credit, fontWeight = FontWeight.SemiBold)
+        Text((if (t.debit) "−" else "+") + t.label, color = if (t.debit) Debit else Credit, fontWeight = FontWeight.SemiBold)
     }
 }

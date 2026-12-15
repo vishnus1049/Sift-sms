@@ -136,7 +136,7 @@ object Notifier {
             Extractors.transaction(body)?.let { t ->
                 val bank = Extractors.prettyHeader(title)
                 val isPending = result.money?.direction == app.sift.sms.classify.MessageClassifier.Direction.PENDING
-                val amount = (if (isPending) "↻ " else if (t.debit) "− " else "+ ") + inr(t.amount)
+                val amount = (if (isPending) "↻ " else if (t.debit) "− " else "+ ") + Extractors.formatAmount(t.amount, t.currency)
                 val mode = Extractors.paymentMode(body)
                 val heading = SpannableStringBuilder().apply {
                     append(amount, ForegroundColorSpan(if (isPending) 0xFF1E88E5.toInt() else if (t.debit) 0xFFE5533D.toInt() else 0xFF2E9E5B.toInt()), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -160,7 +160,7 @@ object Notifier {
                 val shortBank = bank.removeSuffix(" Bank")
                 val acct = shortBank + (t.accountTail?.let { " XX$it" } ?: "")
                 val who = t.merchant ?: (bank + (t.accountTail?.let { if (t.isCard) " Card XX$it" else " A/c XX$it" } ?: ""))
-                val amountText = (if (pending) "" else if (t.debit) "- " else "+ ") + inr(t.amount).replace("₹", "₹ ")
+                val amountText = (if (pending) "" else if (t.debit) "- " else "+ ") + Extractors.formatAmount(t.amount, t.currency).replace("₹", "₹ ")
                 val sub = (if (t.debit) "From " else "To ") + acct +
                     (mode?.let { " · $it" } ?: "") +
                     (t.balance?.let { if (t.balanceIsLimit) " · Limit ${inr(it)}" else " · Bal ${inr(it)}" } ?: "")

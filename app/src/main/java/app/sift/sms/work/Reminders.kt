@@ -86,7 +86,7 @@ object Reminders {
 
         // The real debit for an announced autopay: mark it paid.
         if (result.category == Category.TRANSACTION) {
-            Extractors.transaction(body)?.takeIf { it.debit }?.let { t ->
+            Extractors.transaction(body)?.takeIf { it.debit && it.isInr }?.let { t ->
                 dao.openAutopays(msgDay.minusDays(3).toEpochDay(), msgDay.plusDays(3).toEpochDay())
                     .firstOrNull { it.amount?.toDoubleOrNull()?.let { a -> kotlin.math.abs(a - t.amount) < 0.01 } == true }
                     ?.let { dao.setDone(it.smsId, true); cancel(context, it.smsId) }
