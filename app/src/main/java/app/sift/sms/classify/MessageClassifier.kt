@@ -169,7 +169,7 @@ object MessageClassifier {
         val dir = when {
             Extractors.mandate(body) != null -> Direction.SCHEDULED
             creditAt != Int.MAX_VALUE && debitAt == Int.MAX_VALUE && PENDING_MONEY.containsMatchIn(body) -> Direction.PENDING
-            Regex("""\brefund""", RegexOption.IGNORE_CASE).containsMatchIn(body) && PENDING_MONEY.containsMatchIn(body) -> Direction.PENDING
+            RX_MESSAGECLASSIFIER_0.containsMatchIn(body) && PENDING_MONEY.containsMatchIn(body) -> Direction.PENDING
             debitAt == Int.MAX_VALUE && creditAt == Int.MAX_VALUE -> null
             debitAt <= creditAt -> Direction.DEBIT
             else -> Direction.CREDIT
@@ -177,3 +177,6 @@ object MessageClassifier {
         return Money(amount, dir, currency)
     }
 }
+
+// Compiled once (were rebuilt on every call).
+private val RX_MESSAGECLASSIFIER_0 = Regex("""\brefund""", RegexOption.IGNORE_CASE)

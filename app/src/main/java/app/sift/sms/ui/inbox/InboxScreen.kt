@@ -670,7 +670,7 @@ private fun ConversationList(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
         header?.let { h -> item(key = "header") { h() } }
         if (list.isEmpty()) item(key = "empty") { EmptyState(Art.CHATS, "All clear", "No conversations in this tab yet.") }
-        items(list, key = { it.threadId }) { c ->
+        items(list, key = { it.threadId }, contentType = { "chat" }) { c ->
             if (swipeActions && selected.isEmpty()) SwipeRow(c, vm, swipeLeft, swipeRight, onSwipeMove, onSwipeDelete) {
                 ConversationRow(c, isSelected = false, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) })
             } else {
@@ -928,7 +928,7 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
             Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp))
         }
-        items(list, key = { it.messageId }) { o ->
+        items(list, key = { it.messageId }, contentType = { "otp" }) { o ->
             val fresh = System.currentTimeMillis() - o.date < 10 * 60_000L
             val isSel = o.messageId in selected
             Row(
@@ -1280,7 +1280,7 @@ private fun FinanceTxnTab(
                     if (inn > 0) Text("  +" + rupees(inn), fontSize = 13.sp, color = Credit)
                 }
             }
-            items(list, key = { it.smsId }) { t -> TxnRow(t) { openTxn(t) } }
+            items(list, key = { it.smsId }, contentType = { "txn" }) { t -> TxnRow(t) { openTxn(t) } }
         }
     }
 }

@@ -1,5 +1,9 @@
 package app.sift.sms.ui
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
 import android.app.Application
 import app.sift.sms.data.ChatState
 import app.sift.sms.data.Reminder
@@ -79,7 +83,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var backfillJob: Job? = null
 
-    init { refresh() }
+    private val inboxCache = app.sift.sms.data.InboxCache(app)
+    @Volatile private var freshLoaded = false
+
+    init {
+        // Show the last inbox straight away; the real refresh replaces it a moment later.
+        viewModelScope.launch {
+            val cached = withContext(Dispatchers.IO) { inboxCache.load(s.settings.current.scamGuard) }
+            if (cached != null && !freshLoaded && cached.first.isNotEmpty()) {
+                _conversations.value = cached.first
+                _otps.value = cached.second
+                _loading.value = false
+            }
+        }
+        refresh()
+    }
 
     /** Scans recent SMS for bills/trips at most twice a day. */
     fun backfillReminders(force: Boolean = false) {
@@ -190,10 +208,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
         job = viewModelScope.launch {
             delay(120) // coalesce bursts of provider notifications
-            _conversations.value = repo.conversations()
-            _otps.value = repo.recentOtps()
-            _loading.value = false
-            _summary.value = repo.monthSummary()
+            // Chats, OTPs and the month summary load side by side; each shows as soon as it's ready.
+            coroutineScope {
+                val otps = async { repo.recentOtps() }
+                launch { _summary.value = repo.monthSummary() }
+                val list = repo.conversations()
+                freshLoaded = true
+                _conversations.value = list
+                _loading.value = false
+                _otps.value = otps.await()
+            }
+            val list = _conversations.value
+            val otps = _otps.value
+            withContext(Dispatchers.IO) { inboxCache.save(list, otps) }
         }
     }
 

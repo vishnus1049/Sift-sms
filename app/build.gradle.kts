@@ -13,8 +13,8 @@ android {
         applicationId = "com.vstechlabs.sift" // Play Store ID (code package stays app.sift.sms)
         minSdk = 26
         targetSdk = 36
-        versionCode = 42
-        versionName = "1.2.2"
+        versionCode = 43
+        versionName = "1.3.0"
     }
 
     signingConfigs {
@@ -54,6 +54,7 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.profileinstaller) // installs the startup (baseline) profile below
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

@@ -2,6 +2,9 @@
 
 package app.sift.sms.ui.settings
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.PhonelinkLock
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
@@ -130,6 +133,50 @@ import java.util.Date
 import java.util.Locale
 
 // ------------------------------------------------------------------------------------- building blocks
+
+/** File pickers that hide cloud locations: backups stay on the phone (or SD card / USB). */
+private class LocalOnlyCreateDocument(mime: String) : ActivityResultContracts.CreateDocument(mime) {
+    override fun createIntent(context: android.content.Context, input: String) =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
+
+private class LocalOnlyOpenDocument : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: android.content.Context, input: Array<String>) =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
+
+@Composable
+private fun BackupNotice() {
+    Surface(
+        shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(Icons.Outlined.PhonelinkLock, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Stays on your phone", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Backups are saved to a file on this phone, SD card or USB drive. Sift has no internet permission, so it never uploads your messages to any cloud or server.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Bin isn't included", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Messages in the Bin are not backed up. Restore anything you want to keep before backing up.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
 
 /** Settings tabs: short pages instead of one long scroll. */
 private val SETTINGS_TABS = listOf(
@@ -283,8 +330,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         else Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/xml")) { uri -> uri?.let { vm.exportBackup(it) } }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
+    val exportLauncher = rememberLauncherForActivityResult(LocalOnlyCreateDocument("application/xml")) { uri -> uri?.let { vm.exportBackup(it) } }
+    val importLauncher = rememberLauncherForActivityResult(LocalOnlyOpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
 
     var tab by rememberSaveable { mutableStateOf(0) }
     LargeScaffold("Settings", onBack) { padding ->
@@ -327,17 +374,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     value = ListDensity.of(p.density).label, onClick = { dialog = "density" })
             }
             item { FlatRow(Icons.Outlined.Apps, "App icon", value = AppIcon.current(ctx).label, onClick = { dialog = "icon" }) }
-
-            }
-            if (tab == 1) {
-            item { SectionHeader("Messages") }
-            item {
-                FlatRow(
-                    Icons.Outlined.SimCard, "Default SIM",
-                    value = sims.firstOrNull { it.subId == p.defaultSubId }?.label ?: "Phone default",
-                    onClick = { dialog = "sim" },
-                )
-            }
+            item { SectionHeader("Navigation") }
             item {
                 FlatRow(
                     Icons.Outlined.SwapHoriz, "Change tabs on swipe", "Turn off to use swipe actions on chats",
@@ -348,6 +385,17 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             if (p.swipeMode != "TABS") {
                 item { FlatRow(Icons.Outlined.SwapHoriz, "Left swipe", value = SWIPE_LABELS[p.swipeLeft], onClick = { dialog = "swipeLeft" }) }
                 item { FlatRow(Icons.Outlined.SwapHoriz, "Right swipe", value = SWIPE_LABELS[p.swipeRight], onClick = { dialog = "swipeRight" }) }
+            }
+
+            }
+            if (tab == 1) {
+            item { SectionHeader("Messages") }
+            item {
+                FlatRow(
+                    Icons.Outlined.SimCard, "Default SIM",
+                    value = sims.firstOrNull { it.subId == p.defaultSubId }?.label ?: "Phone default",
+                    onClick = { dialog = "sim" },
+                )
             }
             item {
                 FlatRow(Icons.AutoMirrored.Outlined.Chat, "Show quick replies", "One-tap replies in personal chats", checked = p.quickReplies,
@@ -446,8 +494,9 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
             if (tab == 4) {
             item { SectionHeader("Backup & restore") }
+            item { BackupNotice() }
             item {
-                FlatRow(Icons.Outlined.CloudUpload, "Back up messages", "Save all SMS & MMS to a file (Drive, phone, USB)", onClick = {
+                FlatRow(Icons.Outlined.CloudUpload, "Back up messages", "Save all SMS & MMS to a file on this phone", onClick = {
                     runCatching { exportLauncher.launch("sift-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date()) + ".xml") }
                         .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
                 })

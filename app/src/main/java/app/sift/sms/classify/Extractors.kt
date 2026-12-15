@@ -170,8 +170,8 @@ object Extractors {
         }
 
         if (BUS_WORD.containsMatchIn(text) && (firstDate != null || r != null)) {
-            val pnr = Regex("""\b(?:PNR|Ticket\s*(?:No\.?|ID))\s*[:\-]?\s*([A-Z0-9]{5,15})\b""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
-            val seat = Regex("""\bseat(?:s)?\s*(?:no\.?)?\s*[:\-]?\s*([A-Z0-9, ]{1,15})""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.trim()
+            val pnr = RX_EXTRACTORS_0.find(text)?.groupValues?.get(1)
+            val seat = RX_EXTRACTORS_1.find(text)?.groupValues?.get(1)?.trim()
             return TravelInfo(TravelKind.BUS, pnr, null, firstDate, time, r?.first, r?.second, seat)
         }
         return null
@@ -288,14 +288,14 @@ object Extractors {
         val tailMatch = TAIL.find(text)
         val tail = tailMatch?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
         val isCard = tailMatch?.value?.contains("card", ignoreCase = true) == true ||
-            Regex("""\bcredit\s*card\b|\bdebit\s*card\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+            RX_EXTRACTORS_2.containsMatchIn(text)
         var balance: Double? = null
         var isLimit = false
         for (k in BAL_KEY.findAll(text)) {
             val after = text.substring(k.range.last + 1, minOf(text.length, k.range.last + 70))
             val m = MONEY_RX.find(after) ?: continue
             balance = money(m.groupValues[1])
-            isLimit = k.value.contains("l", ignoreCase = true) && Regex("lmt|limit", RegexOption.IGNORE_CASE).containsMatchIn(k.value)
+            isLimit = k.value.contains("l", ignoreCase = true) && RX_EXTRACTORS_3.containsMatchIn(k.value)
             break
         }
         val merchant = MERCHANT_RX.asSequence().mapNotNull { rx ->
@@ -346,15 +346,15 @@ object Extractors {
     fun paymentMode(text: String): String? {
         val t = text.uppercase()
         return when {
-            Regex("""\bUPI\b|VPA""").containsMatchIn(t) -> "UPI"
+            RX_EXTRACTORS_4.containsMatchIn(t) -> "UPI"
             "NEFT" in t -> "NEFT"
             "IMPS" in t -> "IMPS"
             "RTGS" in t -> "RTGS"
-            Regex("""\bATM\b|CASH WITHDRAWAL""").containsMatchIn(t) -> "ATM"
-            Regex("""\bPOS\b|\bCARD\b""").containsMatchIn(t) -> "Card"
-            Regex("""NET\s*BANKING|NETBANKING|\bIB\b""").containsMatchIn(t) -> "Net Banking"
-            Regex("""\bCHEQUE\b|\bCHQ\b|\bCLG\b""").containsMatchIn(t) -> "Cheque"
-            Regex("""\bNACH\b|\bECS\b|AUTO\s*-?DEBIT|MANDATE""").containsMatchIn(t) -> "Auto-debit"
+            RX_EXTRACTORS_5.containsMatchIn(t) -> "ATM"
+            RX_EXTRACTORS_6.containsMatchIn(t) -> "Card"
+            RX_EXTRACTORS_7.containsMatchIn(t) -> "Net Banking"
+            RX_EXTRACTORS_8.containsMatchIn(t) -> "Cheque"
+            RX_EXTRACTORS_9.containsMatchIn(t) -> "Auto-debit"
             else -> null
         }
     }
@@ -398,7 +398,7 @@ object Extractors {
         val operator = operatorOf(header, text)
         val expired = EXPIRED.containsMatchIn(text)
         if (!expired && !EXPIRY_WORD.containsMatchIn(text) && !DAYS_LEFT.containsMatchIn(text)) return null
-        if (operator == null && !Regex("""\b(?:mobile|number|sim|prepaid)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) return null
+        if (operator == null && !RX_EXTRACTORS_10.containsMatchIn(text)) return null
         val rel = REL_DAY.find(text)?.let { m ->
             when {
                 m.groupValues[1].lowercase().startsWith("to") && m.groupValues[1].lowercase() != "tomorrow" -> today
@@ -476,7 +476,7 @@ object Extractors {
             ST_ORDERED.containsMatchIn(text) -> DeliveryStatus.ORDERED
             else -> return null
         }
-        if (merchant == null && !Regex("""\b(?:order|package|parcel|shipment)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) return null
+        if (merchant == null && !RX_EXTRACTORS_11.containsMatchIn(text)) return null
         val eta = when (status) {
             DeliveryStatus.OUT_FOR_DELIVERY -> today
             DeliveryStatus.DELIVERED, DeliveryStatus.CANCELLED, DeliveryStatus.RETURNED -> null
@@ -487,7 +487,7 @@ object Extractors {
                 }
         }
         val item = (ITEM.find(text)?.groupValues?.get(1) ?: ITEM_YOUR.find(text)?.groupValues?.get(1))
-            ?.trim()?.trimEnd('.', ',')?.takeIf { i -> !Regex("""^(?:order|package|shipment|item|parcel)\b""", RegexOption.IGNORE_CASE).containsMatchIn(i) && i.length >= 3 }
+            ?.trim()?.trimEnd('.', ',')?.takeIf { i -> !RX_EXTRACTORS_12.containsMatchIn(i) && i.length >= 3 }
         val orderId = ORDER_ID.find(text)?.groupValues?.get(1)?.takeIf { id -> id.any { it.isDigit() } }
         return DeliveryInfo(merchant, status, item, eta, orderId)
     }
@@ -515,11 +515,11 @@ object Extractors {
             ds.firstOrNull { d -> keys.any { it <= d.start && d.start - it <= 25 } } ?: ds.firstOrNull()
         }?.date
         val merchant = MANDATE_MERCHANT.asSequence().mapNotNull { it.find(text)?.groupValues?.get(1)?.trim() }
-            .firstOrNull { m -> m.any(Char::isLetter) && !Regex("""^(?:the|your|a/?c|account|rs\.?|inr)\b""", RegexOption.IGNORE_CASE).containsMatchIn(m) }
-            ?.replace(Regex("""\s+"""), " ")
+            .firstOrNull { m -> m.any(Char::isLetter) && !RX_EXTRACTORS_13.containsMatchIn(m) }
+            ?.replace(RX_EXTRACTORS_14, " ")
         // The paying bank asks you to keep money in the account; the UPI-app bank talks about the merchant mandate.
-        val viaUpi = !Regex("""maintain\s*(?:sufficient\s*)?bal|from\s*(?:your\s*)?(?:a/?c|account)\s*(?:no\.?\s*)?[x*]""", RegexOption.IGNORE_CASE).containsMatchIn(text) &&
-            Regex("""merchantmandate|mandate\s*is\s*paused|upcoming\s*mandate|mandate\s*set""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        val viaUpi = !RX_EXTRACTORS_15.containsMatchIn(text) &&
+            RX_EXTRACTORS_16.containsMatchIn(text)
         val tail = TAIL.find(text)?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
         return MandateInfo(amount, date, merchant, viaUpi, tail)
     }
@@ -527,3 +527,22 @@ object Extractors {
     fun pretty(d: LocalDate): String =
         "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)} ${d.year}"
 }
+
+// Compiled once (were rebuilt on every call).
+private val RX_EXTRACTORS_0 = Regex("""\b(?:PNR|Ticket\s*(?:No\.?|ID))\s*[:\-]?\s*([A-Z0-9]{5,15})\b""", RegexOption.IGNORE_CASE)
+private val RX_EXTRACTORS_1 = Regex("""\bseat(?:s)?\s*(?:no\.?)?\s*[:\-]?\s*([A-Z0-9, ]{1,15})""", RegexOption.IGNORE_CASE)
+private val RX_EXTRACTORS_2 = Regex("""\bcredit\s*card\b|\bdebit\s*card\b""", RegexOption.IGNORE_CASE)
+private val RX_EXTRACTORS_3 = Regex("lmt|limit", RegexOption.IGNORE_CASE)
+private val RX_EXTRACTORS_4 = Regex("""\bUPI\b|VPA""")
+private val RX_EXTRACTORS_5 = Regex("""\bATM\b|CASH WITHDRAWAL""")
+private val RX_EXTRACTORS_6 = Regex("""\bPOS\b|\bCARD\b""")
+private val RX_EXTRACTORS_7 = Regex("""NET\s*BANKING|NETBANKING|\bIB\b""")
+private val RX_EXTRACTORS_8 = Regex("""\bCHEQUE\b|\bCHQ\b|\bCLG\b""")
+private val RX_EXTRACTORS_9 = Regex("""\bNACH\b|\bECS\b|AUTO\s*-?DEBIT|MANDATE""")
+private val RX_EXTRACTORS_10 = Regex("""\b(?:mobile|number|sim|prepaid)\b""", RegexOption.IGNORE_CASE)
+private val RX_EXTRACTORS_11 = Regex("""\b(?:order|package|parcel|shipment)\b""", RegexOption.IGNORE_CASE)
+private val RX_EXTRACTORS_12 = Regex("""^(?:order|package|shipment|item|parcel)\b""", RegexOption.IGNORE_CASE)
+private val RX_EXTRACTORS_13 = Regex("""^(?:the|your|a/?c|account|rs\.?|inr)\b""", RegexOption.IGNORE_CASE)
+private val RX_EXTRACTORS_14 = Regex("""\s+""")
+private val RX_EXTRACTORS_15 = Regex("""maintain\s*(?:sufficient\s*)?bal|from\s*(?:your\s*)?(?:a/?c|account)\s*(?:no\.?\s*)?[x*]""", RegexOption.IGNORE_CASE)
+private val RX_EXTRACTORS_16 = Regex("""merchantmandate|mandate\s*is\s*paused|upcoming\s*mandate|mandate\s*set""", RegexOption.IGNORE_CASE)

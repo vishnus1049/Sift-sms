@@ -47,17 +47,21 @@ object Categories {
     fun of(merchant: String?, body: String, mode: String?, debit: Boolean): String {
         if (!debit) return INCOME
         val m = merchant.orEmpty()
-        if (mode == "ATM" || Regex("""\b(?:atm|cash\s*withdraw)""", RegexOption.IGNORE_CASE).containsMatchIn(body) && m.isEmpty()) return CASH
+        if (mode == "ATM" || RX_CATEGORIES_0.containsMatchIn(body) && m.isEmpty()) return CASH
         if (m.isNotEmpty()) RULES.firstOrNull { it.second.containsMatchIn(m) }?.let { return it.first }
         RULES.firstOrNull { (cat, r) -> cat != SHOPPING && r.containsMatchIn(body) }?.let { return it.first }
         if (m.isNotEmpty() && (mode == "UPI" || mode == "IMPS" || mode == "NEFT" || mode == "RTGS") &&
             PERSON.matches(m.trim()) && !BUSINESS_WORDS.containsMatchIn(m)
         ) return TRANSFER
         if (m.isEmpty() && mode in setOf("NEFT", "IMPS", "RTGS")) return TRANSFER
-        if (Regex("""mandate|autopay|auto-?debit|standing\\s*instruction""", RegexOption.IGNORE_CASE).containsMatchIn(body)) return SUBS
+        if (RX_CATEGORIES_1.containsMatchIn(body)) return SUBS
         return OTHER
     }
 
     /** Card bill payments and self transfers aren't real spending. */
     fun countsAsSpending(category: String) = category != CARD && category != INVEST
 }
+
+// Compiled once (were rebuilt on every call).
+private val RX_CATEGORIES_0 = Regex("""\b(?:atm|cash\s*withdraw)""", RegexOption.IGNORE_CASE)
+private val RX_CATEGORIES_1 = Regex("""mandate|autopay|auto-?debit|standing\s*instruction""", RegexOption.IGNORE_CASE)

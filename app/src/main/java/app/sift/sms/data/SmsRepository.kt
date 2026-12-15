@@ -14,6 +14,7 @@ import android.provider.ContactsContract
 import android.provider.Telephony
 import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
+import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import app.sift.sms.classify.Categories
 import app.sift.sms.classify.Extractors
@@ -27,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
+@Immutable
 data class Conversation(
     val threadId: Long,
     val address: String,
@@ -49,6 +51,7 @@ data class Conversation(
 
 enum class MsgStatus { RECEIVED, SENDING, SENT, DELIVERED, FAILED }
 
+@Immutable
 data class Message(
     val id: Long,
     val threadId: Long,
@@ -64,6 +67,7 @@ data class Message(
     val subId: Int = -1,
 )
 
+@Immutable
 data class OtpItem(
     val messageId: Long,
     val threadId: Long,
@@ -85,6 +89,7 @@ data class SearchHit(val message: Message, val title: String, val photo: String?
 
 data class ContactHit(val name: String, val number: String, val photo: String? = null)
 
+@Immutable
 data class Account(
     val key: String,
     val bank: String,
@@ -99,6 +104,7 @@ data class Account(
     val isCredit: Boolean = false,
 )
 
+@Immutable
 data class Txn(
     val smsId: Long,
     val threadId: Long,
@@ -118,6 +124,7 @@ data class Txn(
     val label: String get() = Extractors.formatAmount(amount, currency)
 }
 
+@Immutable
 data class CardBill(
     val smsId: Long,
     val threadId: Long,
@@ -133,6 +140,7 @@ data class CardBill(
 )
 
 /** A recurring payment seen as an autopay/e-mandate notice or a subscription debit. */
+@Immutable
 data class Subscription(
     val merchant: String,
     val amount: Double,
@@ -144,6 +152,7 @@ data class Subscription(
     val smsId: Long,
 )
 
+@Immutable
 data class FinanceOverview(
     val monthSpent: Double,
     val monthReceived: Double,
@@ -183,7 +192,56 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
 
     private val photoCache = ConcurrentHashMap<String, String>()
 
+    // ---- contacts: read the whole address book once, then match numbers in memory.
+    private val contactBook = ConcurrentHashMap<String, Pair<String, String?>>()
+    @Volatile private var contactsLoadedAt = 0L
+    @Volatile private var contactsWatching = false
+
+    private fun contactKey(number: String): String = number.filter(Char::isDigit).takeLast(10)
+
+    /** One query for every phone number in Contacts; refreshed when Contacts change. */
+    private fun ensureContactBook() {
+        if (contactsLoadedAt != 0L || !has(Manifest.permission.READ_CONTACTS)) return
+        synchronized(contactBook) {
+            if (contactsLoadedAt != 0L) return
+            if (!contactsWatching) {
+                contactsWatching = true
+                cr.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true,
+                    object : android.database.ContentObserver(null) {
+                        override fun onChange(selfChange: Boolean) {
+                            contactsLoadedAt = 0L; nameCache.clear(); photoCache.clear()
+                        }
+                    })
+            }
+            contactBook.clear()
+            runCatching {
+                cr.query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    arrayOf(
+                        ContactsContract.CommonDataKinds.Phone.NUMBER,
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
+                    ), null, null, null,
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val key = contactKey(c.getString(0) ?: continue)
+                        val name = c.getString(1) ?: continue
+                        if (key.length >= 5) contactBook.putIfAbsent(key, name to c.getString(2))
+                    }
+                }
+            }
+            contactsLoadedAt = System.currentTimeMillis()
+        }
+    }
+
     private fun lookupContact(address: String) {
+        ensureContactBook()
+        if (contactsLoadedAt != 0L) {
+            val hit = contactBook[contactKey(address)]
+            nameCache[address] = hit?.first ?: noName
+            photoCache[address] = hit?.second ?: noName
+            return
+        }
         val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(address))
         val (name, photo) = runCatching {
             cr.query(
@@ -504,7 +562,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
 
     /** Recurring payments: autopay notices plus subscription debits, one row per merchant. */
     private fun subscriptions(mandates: List<Subscription>, txns: List<Txn>): List<Subscription> {
-        fun key(s: String) = s.lowercase().replace(Regex("[^a-z]"), "").removeSuffix("india").take(14)
+        fun key(s: String) = s.lowercase().replace(RX_SMSREPOSITORY_0, "").removeSuffix("india").take(14)
         val today = java.time.LocalDate.now()
         val zone = java.time.ZoneId.systemDefault()
         val fromDebits = txns.filter { it.debit && it.isInr && it.category == Categories.SUBS && it.merchant != null }.map { t ->
@@ -842,3 +900,6 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         ids.sumOf { id -> runCatching { cr.delete(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id), null, null) }.getOrDefault(0) }
     }
 }
+
+// Compiled once (were rebuilt on every call).
+private val RX_SMSREPOSITORY_0 = Regex("[^a-z]")

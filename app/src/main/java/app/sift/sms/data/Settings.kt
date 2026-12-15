@@ -21,7 +21,7 @@ data class Prefs(
     val defaultSubId: Int = -1,
     val swipeTabs: Boolean = true,
     /** "ACTIONS" = swipe a chat right to mark read / left to archive; "TABS" = swipe to change tab. */
-    val swipeMode: String = "ACTIONS",
+    val swipeMode: String = "TABS",
     val hideOtpOnLock: Boolean = true,
     /** Action for swiping a chat to the left / right: READ, ARCHIVE, MOVE, DELETE, NONE. */
     val swipeLeft: String = "READ",
@@ -67,7 +67,7 @@ class Settings(context: Context) {
         darkMode = sp.getString("darkMode", "SYSTEM") ?: "SYSTEM",
         defaultSubId = sp.getInt("defaultSubId", -1),
         swipeTabs = sp.getBoolean("swipeTabs", true),
-        swipeMode = sp.getString("swipeMode", "ACTIONS") ?: "ACTIONS",
+        swipeMode = sp.getString("swipeModeV2", "TABS") ?: "TABS", // V2: on by default for everyone
         hideOtpOnLock = sp.getBoolean("hideOtpOnLock", true),
         swipeLeft = sp.getString("swipeLeft", "READ") ?: "READ",
         swipeRight = sp.getString("swipeRight", "MOVE") ?: "MOVE",
@@ -98,7 +98,7 @@ class Settings(context: Context) {
             .putString("darkMode", p.darkMode)
             .putInt("defaultSubId", p.defaultSubId)
             .putBoolean("swipeTabs", p.swipeTabs)
-            .putString("swipeMode", p.swipeMode)
+            .putString("swipeModeV2", p.swipeMode)
             .putBoolean("hideOtpOnLock", p.hideOtpOnLock)
             .putString("swipeLeft", p.swipeLeft)
             .putString("swipeRight", p.swipeRight)

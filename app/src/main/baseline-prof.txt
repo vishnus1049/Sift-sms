@@ -1,0 +1,9 @@
+# Startup profile: Android compiles these ahead of time so Sift's first screen opens faster.
+# Compose, Room and other AndroidX libraries ship their own profiles; these cover Sift's code.
+HSPLapp/sift/sms/SiftApp;->**(**)**
+HSPLapp/sift/sms/MainActivity**->**(**)**
+HSPLapp/sift/sms/ui/**->**(**)**
+HSPLapp/sift/sms/data/**->**(**)**
+HSPLapp/sift/sms/classify/**->**(**)**
+HSPLapp/sift/sms/notify/**->**(**)**
+Lapp/sift/sms/**;

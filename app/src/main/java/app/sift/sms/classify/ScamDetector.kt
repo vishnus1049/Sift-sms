@@ -31,7 +31,7 @@ object ScamDetector {
 
     /** Every link points at a real government/bank domain (e.g. a friend sharing echallan.parivahan.gov.in). */
     private fun onlyOfficialLinks(body: String): Boolean {
-        val hosts = URL_HOST.findAll(body).map { it.groupValues[1].lowercase() }.filter { it.contains('.') && !it.matches(Regex("""[\d.]+""")) }.toList()
+        val hosts = URL_HOST.findAll(body).map { it.groupValues[1].lowercase() }.filter { it.contains('.') && !it.matches(RX_SCAMDETECTOR_0) }.toList()
         return hosts.isNotEmpty() && hosts.all(::isOfficial)
     }
 
@@ -99,3 +99,6 @@ object ScamDetector {
         return Risk(score, why + if (hasLink && reason != null) " and has a link" else "")
     }
 }
+
+// Compiled once (were rebuilt on every call).
+private val RX_SCAMDETECTOR_0 = Regex("""[\d.]+""")

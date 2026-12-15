@@ -170,7 +170,7 @@ object Notifier {
                     setTextViewText(
                         R.id.tx_title,
                         when {
-                            pending -> if (Regex("refund", RegexOption.IGNORE_CASE).containsMatchIn(body)) "Refund initiated" else "Credit in process"
+                            pending -> if (RX_NOTIFIER_0.containsMatchIn(body)) "Refund initiated" else "Credit in process"
                             t.debit || t.merchant != null -> who
                             else -> "$who 🎉"
                         },
@@ -470,3 +470,6 @@ object Notifier {
         cm.setPrimaryClip(clip)
     }
 }
+
+// Compiled once (were rebuilt on every call).
+private val RX_NOTIFIER_0 = Regex("refund", RegexOption.IGNORE_CASE)
