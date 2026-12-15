@@ -67,25 +67,32 @@ jobs:
           name: sift-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
-      # Signed release bundle for Play Store. Runs only when signing secrets exist.
-      - name: Decode keystore
-        if: ${{ env.KEYSTORE_B64 != '' }}
+      # Signed release bundle (.aab) for Play Store + a release APK to test the shrunk build.
+      # Runs only when the upload-key secrets exist.
+      - name: Decode upload key
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::notice::KEYSTORE_BASE64 not set; skipping Play release build."
+          fi
 
-      - name: Build signed release AAB
-        if: ${{ env.KEYSTORE_B64 != '' }}
+      # Always built so R8 shrinking problems show up early; signed only when the key exists.
+      - name: Build release AAB and APK
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
-          SIGNING_STORE_FILE: ${{ runner.temp }}/release.jks
           SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-daemon bundleRelease
+        run: ./gradlew --no-daemon bundleRelease assembleRelease
 
       - uses: actions/upload-artifact@v4
-        if: ${{ hashFiles('app/build/outputs/bundle/release/*.aab') != '' }}
+        if: env.SIGNING_STORE_FILE != ''
         with:
-          name: sift-release-aab
-          path: app/build/outputs/bundle/release/*.aab
+          name: sift-play-release
+          path: |
+            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/mapping/release/mapping.txt

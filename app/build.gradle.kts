@@ -10,11 +10,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.sift.sms"
+        applicationId = "com.vstechlabs.sift" // Play Store ID (code package stays app.sift.sms)
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
-        versionName = "0.9.1"
+        versionCode = 34
+        versionName = "1.0.0"
     }
 
     signingConfigs {

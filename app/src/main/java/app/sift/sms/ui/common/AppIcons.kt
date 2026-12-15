@@ -16,7 +16,7 @@ enum class AppIcon(val label: String, val alias: String, val bg: Color, @Drawabl
     MINT("Mint", ".ui.IconMint", Color(0xFFD9F2EA), R.drawable.ic_fg_mint),
     GRAPHITE("Graphite", ".ui.IconGraphite", Color(0xFF1C1C1E), R.drawable.ic_fg_graphite);
 
-    private fun component(context: Context) = ComponentName(context.packageName, context.packageName + alias)
+    private fun component(context: Context) = ComponentName(context.packageName, "app.sift.sms$alias") // aliases live in the code package, not the app ID
 
     companion object {
         val DEFAULT = MIDNIGHT
