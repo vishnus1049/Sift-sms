@@ -144,7 +144,7 @@ fun NewMessageScreen(onBack: () -> Unit, openThread: (threadId: Long) -> Unit) {
         LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
             itemsIndexed(hits, key = { _, h -> h.number }) { i, h ->
                 GroupedItem(i, hits.size, onClick = { go(h.number) }) {
-                    Avatar(h.name, size = 44)
+                    Avatar(h.name, size = 44, photo = h.photo)
                     Spacer(Modifier.width(14.dp))
                     Column {
                         Text(h.name, style = MaterialTheme.typography.titleMedium)

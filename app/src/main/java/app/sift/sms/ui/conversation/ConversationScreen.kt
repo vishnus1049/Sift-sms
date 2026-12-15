@@ -100,6 +100,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
     val ctx = LocalContext.current
     val messages by vm.messages.collectAsStateWithLifecycle()
     val title by vm.title.collectAsStateWithLifecycle()
+    val photo by vm.photo.collectAsStateWithLifecycle()
     val address by vm.address.collectAsStateWithLifecycle()
     val starred by vm.starredIds.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf(initialDraft.orEmpty()) }
@@ -117,7 +118,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(title.ifBlank { "#" }, size = 36)
+                        Avatar(title.ifBlank { "#" }, size = 40, photo = photo)
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
@@ -247,7 +248,7 @@ private fun Composer(
                     if (simLabel != null) {
                         AssistChip(
                             onClick = onSwitchSim,
-                            label = { Text(simLabel.substringBefore(" ·"), fontSize = 12.sp) },
+                            label = { Text(simLabel.replace("SIM ", "SIM").replace(" · ", " · "), fontSize = 12.sp, maxLines = 1) },
                             leadingIcon = { Icon(Icons.Default.SimCard, null, Modifier.size(16.dp)) },
                             shape = CircleShape,
                             modifier = Modifier.padding(start = 8.dp),
@@ -332,7 +333,8 @@ private fun Bubble(m: Message, joinOlder: Boolean, joinNewer: Boolean, isStarred
                 MsgStatus.RECEIVED -> ""
             }
             Text(
-                formatTime(m.date, full = false).let { if (it.contains(":")) it else formatTime(m.date, full = true) } + status,
+                formatTime(m.date, full = false).let { if (it.contains(":")) it else formatTime(m.date, full = true) } +
+                    (vm.simName(m.subId)?.let { "  $it" } ?: "") + status,
                 fontSize = 11.sp,
                 color = if (m.status == MsgStatus.FAILED) scheme.error else scheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),

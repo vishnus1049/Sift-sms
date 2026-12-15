@@ -233,7 +233,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             item {
                 FlatRow(
                     Icons.Outlined.SimCard, "Default SIM",
-                    value = sims.firstOrNull { it.subId == p.defaultSubId }?.label?.substringBefore(" ·") ?: "Phone default",
+                    value = sims.firstOrNull { it.subId == p.defaultSubId }?.label ?: "Phone default",
                     onClick = { dialog = "sim" },
                 )
             }

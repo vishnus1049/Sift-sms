@@ -260,6 +260,11 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
     val address: StateFlow<String> = _address.asStateFlow()
     private val _title = MutableStateFlow("")
     val title: StateFlow<String> = _title.asStateFlow()
+    private val _photo = MutableStateFlow<String?>(null)
+    val photo: StateFlow<String?> = _photo.asStateFlow()
+
+    /** "Airtel" for a message's SIM, shown only on dual-SIM phones. */
+    fun simName(subId: Int): String? = if (sims.size > 1) sims.firstOrNull { it.subId == subId }?.carrier else null
     val sims: List<SimInfo> = repo.sims()
     val prefs = s.settings.state
 
@@ -282,6 +287,7 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
             _address.value = a
             val sender = MessageClassifier.parseSender(a)
             _title.value = sender.header ?: repo.contactName(a) ?: a
+            _photo.value = repo.contactPhoto(a)
         }
         load()
     }

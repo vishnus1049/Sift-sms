@@ -451,7 +451,7 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
             Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
             }
-        } else Avatar(c.sender.header ?: c.title, size = 52)
+        } else Avatar(c.sender.header ?: c.title, size = 52, photo = c.photo)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

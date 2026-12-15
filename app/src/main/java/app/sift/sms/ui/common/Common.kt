@@ -1,6 +1,18 @@
 package app.sift.sms.ui.common
 
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,12 +50,34 @@ private val avatarColors = listOf(
 )
 
 @Composable
-fun Avatar(label: String, modifier: Modifier = Modifier, size: Int = 44) {
+fun Avatar(label: String, modifier: Modifier = Modifier, size: Int = 44, photo: String? = null) {
+    val bitmap = photo?.let { rememberContactPhoto(it) }
+    if (bitmap != null) {
+        Image(bitmap, null, modifier.size(size.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+        return
+    }
     val letter = label.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() ?: '#'
     val color = avatarColors[(label.hashCode() and 0x7fffffff) % avatarColors.size]
     Box(modifier.size(size.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
         Text(letter.toString(), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size / 2.4).sp)
     }
+}
+
+private val photoCache = LruCache<String, ImageBitmap>(120)
+
+/** Loads a contact thumbnail off the main thread, cached in memory. */
+@Composable
+private fun rememberContactPhoto(uri: String): ImageBitmap? {
+    val ctx = LocalContext.current
+    val state = produceState(photoCache.get(uri), uri) {
+        if (value != null) return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                ctx.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+            }.getOrNull()
+        }?.also { photoCache.put(uri, it) }
+    }
+    return state.value
 }
 
 @Composable

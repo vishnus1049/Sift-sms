@@ -40,6 +40,7 @@ data class Conversation(
     val pinned: Boolean,
     val archived: Boolean,
     val scam: ScamDetector.Risk? = null,
+    val photo: String? = null,
 ) {
     val title: String get() = name ?: address
     val canReply: Boolean get() = sender.type == MessageClassifier.SenderType.PERSONAL
@@ -59,6 +60,7 @@ data class Message(
     val isMms: Boolean = false,
     val imageUris: List<Uri> = emptyList(),
     val scam: ScamDetector.Risk? = null,
+    val subId: Int = -1,
 )
 
 data class OtpItem(
@@ -71,11 +73,14 @@ data class OtpItem(
     val date: Long,
 )
 
-data class SimInfo(val subId: Int, val label: String)
+data class SimInfo(val subId: Int, val slot: Int, val carrier: String) {
+    /** "SIM 1 · Airtel" */
+    val label: String get() = "SIM ${slot + 1} · $carrier"
+}
 
 data class MoneySummary(val spent: Double, val received: Double, val count: Int)
 
-data class ContactHit(val name: String, val number: String)
+data class ContactHit(val name: String, val number: String, val photo: String? = null)
 
 data class Account(
     val key: String,
@@ -145,18 +150,32 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
     private fun Cursor.long(col: String): Long = getColumnIndex(col).let { if (it < 0) 0L else getLong(it) }
     private fun Cursor.int(col: String): Int = getColumnIndex(col).let { if (it < 0) 0 else getInt(it) }
 
+    private val photoCache = ConcurrentHashMap<String, String>()
+
+    private fun lookupContact(address: String) {
+        val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(address))
+        val (name, photo) = runCatching {
+            cr.query(
+                uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI), null, null, null,
+            )?.use { if (it.moveToFirst()) it.getString(0) to it.getString(1) else null }
+        }.getOrNull() ?: (null to null)
+        nameCache[address] = name ?: noName
+        photoCache[address] = photo ?: noName
+    }
+
     fun contactName(address: String): String? {
         if (!has(Manifest.permission.READ_CONTACTS)) return null
         if (address.any { it.isLetter() }) return null
-        nameCache[address]?.let { return if (it == noName) null else it }
-        val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(address))
-        val name = runCatching {
-            cr.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
-                if (it.moveToFirst()) it.getString(0) else null
-            }
-        }.getOrNull()
-        nameCache[address] = name ?: noName
-        return name
+        if (!nameCache.containsKey(address)) lookupContact(address)
+        return nameCache[address]?.takeIf { it != noName }
+    }
+
+    /** content:// URI of the contact's thumbnail photo, if they have one. */
+    fun contactPhoto(address: String): String? {
+        if (!has(Manifest.permission.READ_CONTACTS)) return null
+        if (address.any { it.isLetter() }) return null
+        if (!photoCache.containsKey(address)) lookupContact(address)
+        return photoCache[address]?.takeIf { it != noName }
     }
 
     private fun canonicalAddresses(): Map<Long, String> =
@@ -206,6 +225,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 threadId = threadId,
                 address = address,
                 name = name,
+                photo = if (name != null) contactPhoto(address) else null,
                 scam = ScamDetector.check(sender, snippet, isContact = name != null),
                 snippet = snippet.ifEmpty { "Media message" },
                 date = c.long(Telephony.Threads.DATE),
@@ -225,7 +245,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             Telephony.Sms.CONTENT_URI,
             arrayOf(
                 Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE,
-                Telephony.Sms.TYPE, Telephony.Sms.STATUS,
+                Telephony.Sms.TYPE, Telephony.Sms.STATUS, Telephony.Sms.SUBSCRIPTION_ID,
             ),
             "${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadId.toString()), "${Telephony.Sms.DATE} ASC",
         ).mapAll { c ->
@@ -244,6 +264,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             Message(
                 id = c.long(Telephony.Sms._ID), threadId = threadId, address = address, body = body,
                 date = c.long(Telephony.Sms.DATE), incoming = incoming, status = status,
+                subId = c.getColumnIndex(Telephony.Sms.SUBSCRIPTION_ID).let { i -> if (i < 0 || c.isNull(i)) -1 else c.getInt(i) },
                 result = MessageClassifier.classify(sender, body),
                 scam = if (incoming) ScamDetector.check(sender, body, isContact = contactName(address) != null) else null,
             )
@@ -433,9 +454,12 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         val uri = Uri.withAppendedPath(ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI, Uri.encode(q))
         cr.query(
             uri,
-            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI,
+            ),
             null, null, null,
-        ).mapAll { ContactHit(it.getString(0).orEmpty(), it.getString(1).orEmpty()) }
+        ).mapAll { ContactHit(it.getString(0).orEmpty(), it.getString(1).orEmpty(), it.getString(2)) }
             .distinctBy { it.number.filter(Char::isDigit).takeLast(10) }
             .take(20)
     }
@@ -501,7 +525,10 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         return runCatching {
             val sm = context.getSystemService(SubscriptionManager::class.java)
             sm.activeSubscriptionInfoList.orEmpty().map {
-                SimInfo(it.subscriptionId, "SIM ${it.simSlotIndex + 1} · ${it.displayName}")
+                val name = it.displayName?.toString()?.trim().orEmpty()
+                    .ifEmpty { it.carrierName?.toString()?.trim().orEmpty() }
+                    .ifEmpty { "SIM" }
+                SimInfo(it.subscriptionId, it.simSlotIndex, name)
             }
         }.getOrDefault(emptyList())
     }
