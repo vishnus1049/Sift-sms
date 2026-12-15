@@ -18,6 +18,16 @@ android {
     }
 
     signingConfigs {
+        // Fixed development key from the DEV_KEYSTORE_BASE64 repo secret, so every CI build can be
+        // installed as an update over the previous one. Falls back to the default debug key if absent.
+        System.getenv("DEV_KEYSTORE")?.let { path ->
+            getByName("debug") {
+                storeFile = file(path)
+                storePassword = "siftdev123"
+                keyAlias = "sift"
+                keyPassword = "siftdev123"
+            }
+        }
         create("release") {
             System.getenv("SIGNING_STORE_FILE")?.let { storeFile = file(it) }
             storePassword = System.getenv("SIGNING_STORE_PASSWORD")

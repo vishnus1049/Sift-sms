@@ -1,5 +1,8 @@
 name: Build APK
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [ main ]
@@ -26,8 +29,38 @@ jobs:
       - name: Unit tests (classifier)
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      - name: Use fixed development signing key
+        env:
+          DEV_KEYSTORE_BASE64: ${{ secrets.DEV_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEV_KEYSTORE_BASE64" ]; then
+            echo "$DEV_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/dev.jks"
+            echo "DEV_KEYSTORE=$RUNNER_TEMP/dev.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::DEV_KEYSTORE_BASE64 secret not set; APK is signed with a temporary key and can't update the installed app."
+          fi
+
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
+
+      - name: Name the APK
+        id: apk
+        run: |
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          cp app/build/outputs/apk/debug/app-debug.apk "sift-$VERSION.apk"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "file=sift-$VERSION.apk" >> "$GITHUB_OUTPUT"
+
+      # One GitHub Release per build on main, with the APK attached (works with Obtainium).
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.DEV_KEYSTORE != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.apk.outputs.version }}-b${{ github.run_number }}
+          name: Sift ${{ steps.apk.outputs.version }} (build ${{ github.run_number }})
+          body: Debug build from ${{ github.sha }}. Install over the previous version.
+          files: ${{ steps.apk.outputs.file }}
+          make_latest: true
 
       - uses: actions/upload-artifact@v4
         with:
