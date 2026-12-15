@@ -35,4 +35,4 @@ Sift is not directed at children under 13.
 If this policy changes, the new version will be posted here with a new date.
 
 ## Contact
-Use the developer email shown on Sift's Google Play page, or open an issue at https://github.com/vishnus1049/Sift-sms/issues
+Email vstechlabs.apps@gmail.com, or open an issue at https://github.com/vishnus1049/Sift-sms/issues

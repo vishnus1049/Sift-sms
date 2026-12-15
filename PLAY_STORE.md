@@ -18,7 +18,7 @@ Privacy policy: https://vishnus1049.github.io/Sift-sms/privacy.html (after GitHu
 3. **Keep `vstechlabs-upload.jks` and its password safe** (Google Drive + password manager). It's the upload key. If lost, Google can reset it, but it takes days.
 
 ## Step 1 — Create the developer account
-1. Go to https://play.google.com/console/signup with your Google account.
+1. Create the Gmail **vstechlabs.apps@gmail.com** (turn on 2-step verification), then go to https://play.google.com/console/signup signed in with it. Use your own legal name, address and ID.
 2. Choose **Yourself** (personal account). Developer name: **VsTechLabs**.
 3. Pay the one-time **US $25** fee (card).
 4. Verify identity (Aadhaar/PAN/driving licence) and your phone number. Approval usually takes 1–3 days.
@@ -67,7 +67,7 @@ If asked: *"Shows contact names and photos in conversations and lets the user se
 - **Feature graphic:** `sift-feature-graphic-1024x500.png`
 - **Phone screenshots (2–8, needed from your phone):** inbox (Personal tab), OTP notification, a chat with time + SIM, Reminders, Finance Overview, Finance Accounts, Bin. Use Light *or* Dark consistently; hide real names/amounts if you like (Show balance off).
 - **Category:** Communication · **Tags:** SMS, Messaging
-- **Contact email:** your email (shown publicly). Website: https://vishnus1049.github.io/Sift-sms/
+- **Contact email:** vstechlabs.apps@gmail.com (shown publicly). Website: https://vishnus1049.github.io/Sift-sms/
 
 ### Full description (paste)
 ```
