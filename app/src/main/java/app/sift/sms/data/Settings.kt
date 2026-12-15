@@ -23,6 +23,9 @@ data class Prefs(
     /** "ACTIONS" = swipe a chat right to mark read / left to archive; "TABS" = swipe to change tab. */
     val swipeMode: String = "ACTIONS",
     val hideOtpOnLock: Boolean = true,
+    /** Action for swiping a chat to the left / right: READ, ARCHIVE, MOVE, DELETE, NONE. */
+    val swipeLeft: String = "READ",
+    val swipeRight: String = "MOVE",
     val financeLock: Boolean = false,
     val quickReplies: Boolean = true,
     val quickReplyList: List<String> = DEFAULT_QUICK_REPLIES,
@@ -46,6 +49,8 @@ class Settings(context: Context) {
         swipeTabs = sp.getBoolean("swipeTabs", true),
         swipeMode = sp.getString("swipeMode", "ACTIONS") ?: "ACTIONS",
         hideOtpOnLock = sp.getBoolean("hideOtpOnLock", true),
+        swipeLeft = sp.getString("swipeLeft", "READ") ?: "READ",
+        swipeRight = sp.getString("swipeRight", "MOVE") ?: "MOVE",
         financeLock = sp.getBoolean("financeLock", false),
         quickReplies = sp.getBoolean("quickReplies", true),
         quickReplyList = sp.getString("quickReplyList", null)?.split("\n")?.filter { it.isNotBlank() } ?: DEFAULT_QUICK_REPLIES,
@@ -65,6 +70,8 @@ class Settings(context: Context) {
             .putBoolean("swipeTabs", p.swipeTabs)
             .putString("swipeMode", p.swipeMode)
             .putBoolean("hideOtpOnLock", p.hideOtpOnLock)
+            .putString("swipeLeft", p.swipeLeft)
+            .putString("swipeRight", p.swipeRight)
             .putBoolean("financeLock", p.financeLock)
             .putBoolean("quickReplies", p.quickReplies)
             .putString("quickReplyList", p.quickReplyList.joinToString("\n"))

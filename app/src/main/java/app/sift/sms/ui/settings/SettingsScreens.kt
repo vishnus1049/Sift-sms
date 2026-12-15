@@ -186,6 +186,8 @@ private fun LargeScaffold(title: String, onBack: () -> Unit, actions: @Composabl
     )
 }
 
+val SWIPE_LABELS = linkedMapOf("READ" to "Mark read", "MOVE" to "Move to", "ARCHIVE" to "Archive", "DELETE" to "Delete", "NONE" to "Nothing")
+
 // ------------------------------------------------------------------------------------- settings
 
 @Composable
@@ -239,10 +241,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
             item {
                 FlatRow(
-                    Icons.Outlined.SwapHoriz, "Swipe actions",
-                    value = if (p.swipeMode == "TABS") "Tab change" else "Read / Archive",
-                    onClick = { dialog = "swipe" },
+                    Icons.Outlined.SwapHoriz, "Change tabs on swipe", "Turn off to use swipe actions on chats",
+                    checked = p.swipeMode == "TABS",
+                    onClick = { vm.updatePrefs { it.copy(swipeMode = if (it.swipeMode == "TABS") "ACTIONS" else "TABS") } },
                 )
+            }
+            if (p.swipeMode != "TABS") {
+                item { FlatRow(Icons.Outlined.SwapHoriz, "Left swipe", value = SWIPE_LABELS[p.swipeLeft], onClick = { dialog = "swipeLeft" }) }
+                item { FlatRow(Icons.Outlined.SwapHoriz, "Right swipe", value = SWIPE_LABELS[p.swipeRight], onClick = { dialog = "swipeRight" }) }
             }
             item {
                 FlatRow(Icons.AutoMirrored.Outlined.Chat, "Show quick replies", "One-tap replies in personal chats", checked = p.quickReplies,
@@ -345,10 +351,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             "Send SMS from", listOf("-1" to "Phone default") + sims.map { it.subId.toString() to it.label },
             p.defaultSubId.toString(), { k -> vm.updatePrefs { it.copy(defaultSubId = k.toInt()) } }, { dialog = null },
         )
-        "swipe" -> ChoiceDialog(
-            "Swipe actions",
-            listOf("ACTIONS" to "Swipe a chat right to mark read, left to archive", "TABS" to "Swipe to change tab"),
-            p.swipeMode, { k -> vm.updatePrefs { it.copy(swipeMode = k) } }, { dialog = null },
+        "swipeLeft" -> ChoiceDialog(
+            "Left swipe", SWIPE_LABELS.entries.map { it.key to it.value },
+            p.swipeLeft, { k -> vm.updatePrefs { it.copy(swipeLeft = k) } }, { dialog = null },
+        )
+        "swipeRight" -> ChoiceDialog(
+            "Right swipe", SWIPE_LABELS.entries.map { it.key to it.value },
+            p.swipeRight, { k -> vm.updatePrefs { it.copy(swipeRight = k) } }, { dialog = null },
         )
         "otp" -> ChoiceDialog(
             "Delete OTPs after", listOf("24" to "1 day", "48" to "2 days", "168" to "7 days"),
