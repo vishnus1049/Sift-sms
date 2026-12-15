@@ -502,15 +502,81 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
 
     suspend fun markAllRead(threadIds: List<Long>) = threadIds.forEach { markRead(it) }
 
+    /** Moves every SMS of a chat to the bin, then deletes the chat (MMS in it are deleted permanently). */
     suspend fun deleteThread(threadId: Long) = withContext(Dispatchers.IO) {
+        moveToBin("${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadId.toString()), "t-" + java.util.UUID.randomUUID(), wholeChat = true)
         runCatching { cr.delete(ContentUris.withAppendedId(Telephony.Threads.CONTENT_URI, threadId), null, null) }
     }
 
+    /** Moves one SMS to the bin (MMS, which have negative ids, are deleted permanently). */
     suspend fun deleteMessage(id: Long) = withContext(Dispatchers.IO) {
-        val uri = if (id < 0) ContentUris.withAppendedId(Telephony.Mms.CONTENT_URI, -id)
-        else ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id)
-        runCatching { cr.delete(uri, null, null) }
-        db.meta().unstar(id)
+        if (id < 0) {
+            runCatching { cr.delete(ContentUris.withAppendedId(Telephony.Mms.CONTENT_URI, -id), null, null) }
+            db.meta().unstar(id)
+            return@withContext
+        }
+        moveToBin("${Telephony.Sms._ID} = ?", arrayOf(id.toString()), "m-" + java.util.UUID.randomUUID(), wholeChat = false)
+        runCatching { cr.delete(ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id), null, null) }
+    }
+
+    private suspend fun moveToBin(where: String, args: Array<String>, batch: String, wholeChat: Boolean) {
+        val starred = db.meta().starredIdsOnce().toSet()
+        val now = System.currentTimeMillis()
+        val items = cr.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(
+                Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE,
+                Telephony.Sms.DATE_SENT, Telephony.Sms.TYPE, Telephony.Sms.READ, Telephony.Sms.SUBSCRIPTION_ID,
+            ),
+            where, args, null,
+        ).mapAll { c ->
+            val id = c.long(Telephony.Sms._ID)
+            BinMessage(
+                origId = id, threadId = c.long(Telephony.Sms.THREAD_ID), address = c.str(Telephony.Sms.ADDRESS).orEmpty(),
+                body = c.str(Telephony.Sms.BODY).orEmpty(), date = c.long(Telephony.Sms.DATE), dateSent = c.long(Telephony.Sms.DATE_SENT),
+                type = c.int(Telephony.Sms.TYPE), read = c.int(Telephony.Sms.READ),
+                subId = c.getColumnIndex(Telephony.Sms.SUBSCRIPTION_ID).let { if (it < 0 || c.isNull(it)) -1 else c.getInt(it) },
+                starred = id in starred, deletedAt = now, batch = batch, wholeChat = wholeChat,
+            )
+        }
+        if (items.isEmpty()) return
+        db.meta().binInsert(items)
+        items.filter { it.starred }.forEach { db.meta().unstar(it.origId) }
+    }
+
+    fun bin() = db.meta().bin()
+
+    /** Puts messages back into the phone's SMS store with their original time, star and reminder. Returns how many. */
+    suspend fun restoreFromBin(batches: Collection<String>): Int = withContext(Dispatchers.IO) {
+        val items = db.meta().binBatches(batches.toList())
+        var restored = 0
+        for (m in items) {
+            val v = ContentValues().apply {
+                put(Telephony.Sms.ADDRESS, m.address)
+                put(Telephony.Sms.BODY, m.body)
+                put(Telephony.Sms.DATE, m.date)
+                put(Telephony.Sms.DATE_SENT, m.dateSent)
+                put(Telephony.Sms.TYPE, if (m.type == 0) Telephony.Sms.MESSAGE_TYPE_INBOX else m.type)
+                put(Telephony.Sms.READ, m.read)
+                put(Telephony.Sms.SEEN, 1)
+                if (m.subId >= 0) put(Telephony.Sms.SUBSCRIPTION_ID, m.subId)
+            }
+            val uri = runCatching { cr.insert(Telephony.Sms.CONTENT_URI, v) }.getOrNull() ?: continue
+            restored++
+            val newId = ContentUris.parseId(uri)
+            val threadId = cr.query(uri, arrayOf(Telephony.Sms.THREAD_ID), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: m.threadId
+            db.meta().moveReminder(m.origId, newId, threadId)
+            if (m.starred) db.meta().star(StarredMessage(newId, threadId, m.address, m.body, m.date))
+        }
+        db.meta().binDeleteBatches(batches.toList())
+        restored
+    }
+
+    suspend fun deleteFromBin(batches: Collection<String>) = withContext(Dispatchers.IO) { db.meta().binDeleteBatches(batches.toList()) }
+    suspend fun emptyBin() = withContext(Dispatchers.IO) { db.meta().binEmpty() }
+    suspend fun purgeBin(): Int = withContext(Dispatchers.IO) {
+        db.meta().binPurge(System.currentTimeMillis() - BIN_DAYS * 24L * 3_600_000L)
     }
 
     /** Stores an incoming SMS. Returns (uri, threadId). */

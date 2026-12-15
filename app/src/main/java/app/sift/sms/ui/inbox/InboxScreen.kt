@@ -155,6 +155,7 @@ fun InboxScreen(
     openSettings: () -> Unit,
     openSpam: () -> Unit,
     openArchived: () -> Unit,
+    openBin: () -> Unit,
 ) {
     var section by rememberSaveable { mutableIntStateOf(0) }
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
@@ -191,7 +192,7 @@ fun InboxScreen(
     ) { padding ->
         Box(Modifier.padding(bottom = padding.calculateBottomPadding()).fillMaxSize()) {
             when (Section.entries[section]) {
-                Section.MESSAGES -> MessagesPage(vm, openThread, openSearch, openSettings, openSpam, openArchived)
+                Section.MESSAGES -> MessagesPage(vm, openThread, openSearch, openSettings, openSpam, openArchived, openBin)
                 Section.REMINDERS -> Column {
                     Header("Reminders") { HeaderMenu(openSettings, openSpam, null) }
                     UpcomingList(vm, openThread)
@@ -241,6 +242,7 @@ private fun MessagesPage(
     openSettings: () -> Unit,
     openSpam: () -> Unit,
     openArchived: () -> Unit,
+    openBin: () -> Unit,
 ) {
     val conversations by vm.conversations.collectAsStateWithLifecycle()
     val otps by vm.otps.collectAsStateWithLifecycle()
@@ -304,6 +306,7 @@ private fun MessagesPage(
                     close(); vm.markAllRead(listFor(MsgTab.entries[pager.currentPage]).filter { it.unread > 0 }.map { it.threadId })
                 })
                 DropdownMenuItem(text = { Text("Archived") }, onClick = { close(); openArchived() })
+                DropdownMenuItem(text = { Text("Bin") }, onClick = { close(); openBin() })
             }
         }
         LazyRow(
@@ -349,7 +352,7 @@ private fun MessagesPage(
     if (otpDeleteIds.isNotEmpty()) AlertDialog(
         onDismissRequest = { otpDeleteIds = emptySet() },
         title = { Text(if (otpDeleteIds.size == 1) "Delete this OTP?" else "Delete ${otpDeleteIds.size} OTPs?") },
-        text = { Text("Only these OTP messages are deleted. Other messages from the same sender stay.") },
+        text = { Text("Only these OTP messages are moved to Bin. Other messages from the same sender stay.") },
         confirmButton = {
             TextButton(onClick = { vm.deleteOtps(otpDeleteIds); otpDeleteIds = emptySet(); otpSelected = emptySet() }) { Text("Delete") }
         },
@@ -359,7 +362,7 @@ private fun MessagesPage(
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete ${deleteIds.size} conversation${if (deleteIds.size > 1) "s" else ""}?") },
-        text = { Text("Messages are deleted from your phone. This can't be undone.") },
+        text = { Text("They'll be moved to Bin and can be restored for 30 days.") },
         confirmButton = {
             TextButton(onClick = { vm.deleteMany(deleteIds); selected = emptySet(); deleteIds = emptySet(); confirmDelete = false }) {
                 Text("Delete", color = MaterialTheme.colorScheme.error)
@@ -767,7 +770,7 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
                 }
                 if (!selecting) {
                     FilledIconButton(
-                        onClick = { onDelete(o); Toast.makeText(ctx, "OTP deleted", Toast.LENGTH_SHORT).show() },
+                        onClick = { onDelete(o); Toast.makeText(ctx, "OTP moved to Bin", Toast.LENGTH_SHORT).show() },
                         shape = CircleShape,
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFE5533D), contentColor = Color.White),
                     ) { Icon(Icons.Outlined.Delete, "Delete OTP", Modifier.size(20.dp)) }

@@ -205,6 +205,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    // ---- bin
+
+    val bin = repo.bin()
+
+    fun restoreBin(batches: Collection<String>) = viewModelScope.launch {
+        val n = repo.restoreFromBin(batches)
+        refresh()
+        android.widget.Toast.makeText(getApplication(), "Restored $n message${if (n == 1) "" else "s"}", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun deleteBinForever(batches: Collection<String>) = viewModelScope.launch { repo.deleteFromBin(batches.toList()) }
+    fun emptyBin() = viewModelScope.launch { repo.emptyBin() }
+    fun purgeBin() = viewModelScope.launch { repo.purgeBin() }
+
     /** Deletes individual OTP messages (not whole conversations). */
     fun deleteOtps(messageIds: Collection<Long>) = viewModelScope.launch {
         messageIds.forEach { repo.deleteMessage(it) }

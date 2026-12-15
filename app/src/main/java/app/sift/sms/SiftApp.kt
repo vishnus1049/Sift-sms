@@ -21,6 +21,7 @@ class SiftApp : Application() {
         repo = SmsRepository(this, db)
         Notifier.createChannels(this)
         OtpCleanupWorker.schedule(this, settings.current.otpAutoDelete)
+        app.sift.sms.work.BinPurgeWorker.schedule(this)
     }
 }
 

@@ -68,6 +68,28 @@ data class Reminder(
     val isBill: Boolean get() = kind == "BILL"
 }
 
+/** A deleted SMS kept for [BIN_DAYS] days so it can be restored. [batch] groups one delete action (e.g. a whole chat). */
+@Entity(tableName = "bin")
+data class BinMessage(
+    @PrimaryKey(autoGenerate = true) val binId: Long = 0,
+    val origId: Long,
+    val threadId: Long,
+    val address: String,
+    val body: String,
+    val date: Long,
+    val dateSent: Long,
+    val type: Int,
+    val read: Int,
+    val subId: Int,
+    val starred: Boolean,
+    val deletedAt: Long,
+    val batch: String,
+    /** True when the whole conversation was deleted (shown as one item in the bin). */
+    val wholeChat: Boolean,
+)
+
+const val BIN_DAYS = 30
+
 @Dao
 interface MetaDao {
     @Query("SELECT * FROM blocked_sender ORDER BY addedAt DESC")
@@ -143,11 +165,34 @@ interface MetaDao {
 
     @Query("DELETE FROM reminder WHERE smsId = :smsId")
     suspend fun deleteReminder(smsId: Long)
+
+    @Query("UPDATE reminder SET smsId = :newId, threadId = :threadId WHERE smsId = :oldId")
+    suspend fun moveReminder(oldId: Long, newId: Long, threadId: Long)
+
+    // ---- bin
+
+    @Insert
+    suspend fun binInsert(items: List<BinMessage>)
+
+    @Query("SELECT * FROM bin ORDER BY deletedAt DESC, date DESC")
+    fun bin(): Flow<List<BinMessage>>
+
+    @Query("SELECT * FROM bin WHERE batch IN (:batches) ORDER BY date ASC")
+    suspend fun binBatches(batches: List<String>): List<BinMessage>
+
+    @Query("DELETE FROM bin WHERE batch IN (:batches)")
+    suspend fun binDeleteBatches(batches: List<String>)
+
+    @Query("DELETE FROM bin")
+    suspend fun binEmpty()
+
+    @Query("DELETE FROM bin WHERE deletedAt < :before")
+    suspend fun binPurge(before: Long): Int
 }
 
 @Database(
-    entities = [BlockedSender::class, BlockedKeyword::class, StarredMessage::class, ThreadOverride::class, Reminder::class],
-    version = 2,
+    entities = [BlockedSender::class, BlockedKeyword::class, StarredMessage::class, ThreadOverride::class, Reminder::class, BinMessage::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class LocalDb : RoomDatabase() {
@@ -165,8 +210,19 @@ abstract class LocalDb : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `bin` (`binId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `origId` INTEGER NOT NULL, " +
+                        "`threadId` INTEGER NOT NULL, `address` TEXT NOT NULL, `body` TEXT NOT NULL, `date` INTEGER NOT NULL, " +
+                        "`dateSent` INTEGER NOT NULL, `type` INTEGER NOT NULL, `read` INTEGER NOT NULL, `subId` INTEGER NOT NULL, " +
+                        "`starred` INTEGER NOT NULL, `deletedAt` INTEGER NOT NULL, `batch` TEXT NOT NULL, `wholeChat` INTEGER NOT NULL)",
+                )
+            }
+        }
+
         fun create(context: Context): LocalDb =
-            Room.databaseBuilder(context, LocalDb::class.java, "sift-meta.db").addMigrations(MIGRATION_1_2).build()
+            Room.databaseBuilder(context, LocalDb::class.java, "sift-meta.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
 }
 
