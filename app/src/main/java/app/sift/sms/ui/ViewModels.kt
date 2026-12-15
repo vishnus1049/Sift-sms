@@ -263,8 +263,8 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
     private val _photo = MutableStateFlow<String?>(null)
     val photo: StateFlow<String?> = _photo.asStateFlow()
 
-    /** "Airtel" for a message's SIM, shown only on dual-SIM phones. */
-    fun simName(subId: Int): String? = if (sims.size > 1) sims.firstOrNull { it.subId == subId }?.carrier else null
+    /** "Airtel" for the SIM a message came in on or went out from. */
+    fun simName(subId: Int): String? = if (subId < 0) null else sims.firstOrNull { it.subId == subId }?.carrier
     val sims: List<SimInfo> = repo.sims()
     val prefs = s.settings.state
 

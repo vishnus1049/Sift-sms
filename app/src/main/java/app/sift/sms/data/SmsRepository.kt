@@ -274,7 +274,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
 
     private fun mmsMessages(threadId: Long): List<Message> =
         cr.query(
-            Telephony.Mms.CONTENT_URI, arrayOf(Telephony.Mms._ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX),
+            Telephony.Mms.CONTENT_URI, arrayOf(Telephony.Mms._ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX, Telephony.Mms.SUBSCRIPTION_ID),
             "${Telephony.Mms.THREAD_ID} = ?", arrayOf(threadId.toString()), null,
         ).mapAll { c ->
             val id = c.long(Telephony.Mms._ID)
@@ -298,6 +298,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 incoming = c.int(Telephony.Mms.MESSAGE_BOX) == Telephony.Mms.MESSAGE_BOX_INBOX,
                 status = MsgStatus.SENT, result = Result(MessageClassifier.Category.OTHER),
                 isMms = true, imageUris = images,
+                subId = c.getColumnIndex(Telephony.Mms.SUBSCRIPTION_ID).let { i -> if (i < 0 || c.isNull(i)) -1 else c.getInt(i) },
             )
         }
 

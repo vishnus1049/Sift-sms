@@ -303,6 +303,25 @@ private fun Bubble(m: Message, joinOlder: Boolean, joinNewer: Boolean, isStarred
                     m.imageUris.forEach { MmsImage(it) }
                     if (m.body.isNotEmpty()) Text(richText(m.body, if (m.incoming) scheme.primary else scheme.onPrimary, links = m.scam == null), color = fg, style = MaterialTheme.typography.bodyLarge)
                     if (m.body.isEmpty() && m.imageUris.isEmpty() && m.isMms) Text("Media message", color = fg)
+                    // Footer inside the bubble: time · SIM it came in on / went out from · delivery status.
+                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (isStarred) {
+                            Icon(Icons.Default.Star, null, Modifier.size(12.dp), tint = fg.copy(alpha = 0.7f))
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        val status = when (m.status) {
+                            MsgStatus.SENDING -> "  · Sending…"
+                            MsgStatus.SENT -> if (m.incoming) "" else "  · Sent"
+                            MsgStatus.DELIVERED -> "  · Delivered"
+                            MsgStatus.FAILED -> "  · Not sent, tap to retry"
+                            MsgStatus.RECEIVED -> ""
+                        }
+                        Text(
+                            timeOnly.format(java.util.Date(m.date)) + (vm.simName(m.subId)?.let { "   $it" } ?: "") + status,
+                            fontSize = 12.sp,
+                            color = if (m.status == MsgStatus.FAILED) scheme.error else fg.copy(alpha = 0.65f),
+                        )
+                    }
                 }
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
@@ -323,25 +342,10 @@ private fun Bubble(m: Message, joinOlder: Boolean, joinNewer: Boolean, isStarred
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        if (!joinNewer || m.status == MsgStatus.FAILED || isStarred) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
-            if (isStarred) Icon(Icons.Default.Star, null, Modifier.size(12.dp), tint = scheme.primary)
-            val status = when (m.status) {
-                MsgStatus.SENDING -> " · Sending…"
-                MsgStatus.SENT -> if (m.incoming) "" else " · Sent"
-                MsgStatus.DELIVERED -> " · Delivered"
-                MsgStatus.FAILED -> " · Not sent, tap to retry"
-                MsgStatus.RECEIVED -> ""
-            }
-            Text(
-                formatTime(m.date, full = false).let { if (it.contains(":")) it else formatTime(m.date, full = true) } +
-                    (vm.simName(m.subId)?.let { "  $it" } ?: "") + status,
-                fontSize = 11.sp,
-                color = if (m.status == MsgStatus.FAILED) scheme.error else scheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
-        }
     }
 }
+
+private val timeOnly = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.ENGLISH)
 
 /** Structured card for bill and travel messages, shown at the top of the bubble. */
 @Composable
