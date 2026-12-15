@@ -52,6 +52,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -235,8 +239,13 @@ private fun BinItemSheet(
     val scheme = MaterialTheme.colorScheme
     val daysLeft = (BIN_DAYS - (now - e.deletedAt) / DAY).coerceAtLeast(1)
     val fmt = remember { java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.ENGLISH) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = scheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 28.dp)) {
+    // Open fully (no half-open state) and scroll if the text is long, so the buttons are always reachable.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = scheme.surfaceContainerLow) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp).navigationBarsPadding().padding(bottom = 16.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (promo) Box(Modifier.size(52.dp).background(scheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Campaign, null, tint = scheme.onSecondaryContainer)
@@ -248,9 +257,9 @@ private fun BinItemSheet(
                         when {
                             promo -> "${e.messages.size} promotional messages"
                             e.first.wholeChat -> "Whole chat · ${e.messages.size} message${if (e.messages.size == 1) "" else "s"}"
-                            else -> "Message from ${fmt.format(java.util.Date(e.first.date))}"
+                            else -> fmt.format(java.util.Date(e.first.date))
                         },
-                        fontSize = 13.sp, color = scheme.onSurfaceVariant,
+                        fontSize = 13.sp, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Surface(shape = CircleShape, color = if (daysLeft <= 3) scheme.errorContainer else scheme.secondaryContainer) {
@@ -279,7 +288,7 @@ private fun BinItemSheet(
                                 modifier = Modifier.widthIn(max = 290.dp),
                             ) {
                                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                    Text(m.body, maxLines = 6, overflow = TextOverflow.Ellipsis, fontSize = 15.sp,
+                                    Text(m.body, maxLines = 5, overflow = TextOverflow.Ellipsis, fontSize = 15.sp,
                                         color = if (incoming) scheme.onSurface else scheme.onPrimary)
                                     Text(fmt.format(java.util.Date(m.date)), fontSize = 11.sp,
                                         color = (if (incoming) scheme.onSurfaceVariant else scheme.onPrimary).copy(alpha = 0.75f),
@@ -294,7 +303,7 @@ private fun BinItemSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Info, null, Modifier.size(15.dp), tint = scheme.onSurfaceVariant)
                 Spacer(Modifier.width(6.dp))
-                Text("Restored messages go back to the chat with their original time.", fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                Text("Restores to the chat with its original time.", fontSize = 12.sp, color = scheme.onSurfaceVariant, maxLines = 2)
             }
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
