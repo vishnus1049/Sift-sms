@@ -1,7 +1,7 @@
 # Publishing Sift on Google Play
 
 App ID: `com.vstechlabs.sift` · Developer: **VsTechLabs** · First version: 1.0.0
-Privacy policy: https://vishnus1049.github.io/Sift-sms/privacy.html (after GitHub Pages is turned on)
+Privacy policy: https://vstechlabs-apps.github.io/Sift-sms/privacy.html (after GitHub Pages is turned on)
 
 ---
 
@@ -34,7 +34,7 @@ Play Console → **Create app**:
 ## Step 3 — App content (Policy section)
 | Item | Answer |
 |---|---|
-| Privacy policy | https://vishnus1049.github.io/Sift-sms/privacy.html |
+| Privacy policy | https://vstechlabs-apps.github.io/Sift-sms/privacy.html |
 | App access | All functionality available without special access |
 | Ads | **No ads** |
 | Content rating | Questionnaire → category *Utility/Communication*; answer No to everything except "users can communicate" → **Yes** (SMS). Result is usually *Everyone / 3+*. |
@@ -67,7 +67,7 @@ If asked: *"Shows contact names and photos in conversations and lets the user se
 - **Feature graphic:** `sift-feature-graphic-1024x500.png`
 - **Phone screenshots (2–8, needed from your phone):** inbox (Personal tab), OTP notification, a chat with time + SIM, Reminders, Finance Overview, Finance Accounts, Bin. Use Light *or* Dark consistently; hide real names/amounts if you like (Show balance off).
 - **Category:** Communication · **Tags:** SMS, Messaging
-- **Contact email:** vstechlabs.apps@gmail.com (shown publicly). Website: https://vishnus1049.github.io/Sift-sms/
+- **Contact email:** vstechlabs.apps@gmail.com (shown publicly). Website: https://vstechlabs-apps.github.io/Sift-sms/
 
 ### Full description (paste)
 ```
