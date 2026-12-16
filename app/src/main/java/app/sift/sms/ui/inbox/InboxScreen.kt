@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SwipeToDismissBox
@@ -758,7 +759,7 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
             Box(Modifier.size(dn.avatar.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary)
             }
-        } else Avatar(c.sender.header ?: c.title, size = dn.avatar, photo = c.photo)
+        } else Avatar(c.sender.header ?: c.title, size = dn.avatar, photo = c.photo, color = c.sender.rcsColor)
         Spacer(Modifier.width(if (dn.ordinal <= ListDensity.COMPACT.ordinal) 12.dp else 16.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1093,7 +1094,8 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
             2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
                 if (f.accounts.isEmpty()) item { EmptyState(Art.FINANCE, "No accounts yet", "Bank, card and UPI SMS will add your accounts here.") }
                 else {
-                    val bank = f.accounts.filter { !it.isCard }.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }
+                    val bank = f.accounts.filter { !it.isCard && !it.isWallet }.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }
+                    val wallets = f.accounts.filter { it.isWallet && !it.isCard }.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }
                     val debitCards = f.accounts.filter { it.isCard && !it.isCredit }.sortedByDescending { it.lastActivity }
                     val creditCards = f.accounts.filter { it.isCredit }.sortedByDescending { it.lastActivity }
                     item { BalanceHeader(f, prefs.showBalance, onToggle = { vm.updatePrefs { p -> p.copy(showBalance = !p.showBalance) } }) }
@@ -1101,6 +1103,7 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
                         Triple("Accounts", Icons.Outlined.AccountBalance, bank),
                         Triple("Debit cards", Icons.Outlined.CreditCard, debitCards),
                         Triple("Credit cards", Icons.Outlined.CreditCard, creditCards),
+                        Triple("Wallets", Icons.Outlined.AccountBalanceWallet, wallets),
                     ).filter { it.third.isNotEmpty() }.forEach { (label, icon, list) ->
                         item(key = "sec$label") { AccountSection(label, icon) }
                         items(list, key = { it.key }) { a -> AccountRow(a, prefs.showBalance) { openAccount(a.key) } }
@@ -1117,7 +1120,9 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
                     item {
                         Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Subscriptions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                            Text("≈ ${rupees(f.subscriptions.sumOf { it.amount })} / month", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // Only repeats Sift is sure about: monthly in full, yearly ÷ 12; unknown ones are left out.
+                            val monthly = f.subscriptions.mapNotNull { it.perMonth }
+                            if (monthly.isNotEmpty()) Text("≈ ${rupees(monthly.sum())} / month", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     items(f.subscriptions, key = { "s" + it.merchant + it.smsId }) { sub ->
@@ -1153,8 +1158,16 @@ private fun SubscriptionRow(sub: app.sift.sms.data.Subscription, onClick: () -> 
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(sub.merchant, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val date = app.sift.sms.classify.Extractors.pretty(next).let { d ->
+                if (next.year == LocalDate.now().year || next.year == LocalDate.now().year + 1 && next.monthValue <= 3) d.substringBeforeLast(" ") else d
+            }
+            val repeat = when (sub.periodDays) { 30 -> "Monthly"; 365 -> "Yearly"; 91 -> "Quarterly"; 182 -> "Every 6 months"; 7 -> "Weekly"; null -> null; else -> "Every ${sub.periodDays} days" }
             Text(
-                "Next ~${app.sift.sms.classify.Extractors.pretty(next).substringBeforeLast(" ")}" + if (sub.viaMandate) " · Autopay" else " · Monthly",
+                when {
+                    !sub.hasNext -> "Last charged $date · repeats unknown"
+                    repeat == null -> "Next $date" + if (sub.viaMandate) " · Autopay" else ""
+                    else -> "Next ~$date · $repeat" + if (sub.viaMandate) " · Autopay" else ""
+                },
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -1449,7 +1462,7 @@ private fun AccountRow(a: Account, show: Boolean, onClick: () -> Unit) {
                 when {
                     a.balance == null && a.isCredit -> "Last activity ${formatTime(a.lastActivity)}"
                     a.balance == null -> "Balance not in SMS · used ${formatTime(a.lastActivity)}"
-                    a.isLimit -> "Avl limit on ${day.format(java.util.Date(a.balanceAt))}"
+                    a.isLimit || a.isCredit -> "Avl limit on ${day.format(java.util.Date(a.balanceAt))}"
                     else -> "Avbl bal on ${day.format(java.util.Date(a.balanceAt))}"
                 },
                 fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,

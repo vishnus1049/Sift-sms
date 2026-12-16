@@ -18,6 +18,7 @@ import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import app.sift.sms.classify.Categories
 import app.sift.sms.classify.Extractors
+import app.sift.sms.classify.FinanceRules
 import app.sift.sms.classify.MessageClassifier
 import app.sift.sms.classify.ScamDetector
 import app.sift.sms.classify.MessageClassifier.Result
@@ -108,6 +109,8 @@ data class Account(
     val threadId: Long,
     /** A credit card (limit, statements) rather than a debit card or bank account. */
     val isCredit: Boolean = false,
+    /** A wallet (Amazon Pay, Paytm…), listed under Wallets. */
+    val isWallet: Boolean = false,
 )
 
 @Immutable
@@ -171,7 +174,15 @@ data class Subscription(
     val viaMandate: Boolean,
     val threadId: Long,
     val smsId: Long,
-)
+    /** Repeat interval in days (30 monthly, 365 yearly…), or null when Sift can't tell yet. */
+    val periodDays: Int? = null,
+    /** False when there's no known upcoming date: then [lastDate] is "last charged". */
+    val hasNext: Boolean = true,
+) {
+    /** Monthly-equivalent amount for the "≈ ₹/month" total; null when the repeat is unknown. */
+    val perMonth: Double? get() = app.sift.sms.classify.FinanceRules.perMonth(amount, periodDays)
+}
+
 
 @Immutable
 data class FinanceOverview(
@@ -187,7 +198,7 @@ data class FinanceOverview(
 private val OTP_HINT = Regex("""(?<!\d)\d{4,8}(?!\d)""")
 
 /** Rule version of the message index; bump when classifier/extractor rules change. */
-private const val INDEX_RULES = 2
+private const val INDEX_RULES = 3
 private const val INDEX_DAYS = 400L
 
 /** Words that make a business SMS worth a look on the Finance screen. */
@@ -295,6 +306,22 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         photoCache[address] = photo ?: noName
     }
 
+    // ------------------------------------------------------------ sender names (Rename sender)
+
+    private val senderNamePrefs get() = context.getSharedPreferences("sender_names", Context.MODE_PRIVATE)
+
+    /** Name the user gave a business sender (chat ⋮ → Rename sender), or null. */
+    fun customSenderName(address: String): String? = senderNamePrefs.getString(normalizeAddress(address), null)
+
+    fun setCustomSenderName(address: String, name: String?) {
+        val key = normalizeAddress(address)
+        senderNamePrefs.edit().apply { if (name.isNullOrBlank()) remove(key) else putString(key, name.trim().take(40)) }.apply()
+    }
+
+    /** What a business chat is called: your own name for it, else the RCS name, else null (header/address is shown). */
+    fun businessName(address: String, sender: MessageClassifier.SenderInfo): String? =
+        customSenderName(address) ?: sender.rcsName
+
     fun contactName(address: String): String? {
         if (!has(Manifest.permission.READ_CONTACTS)) return null
         if (address.any { it.isLetter() }) return null
@@ -338,6 +365,22 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             Telephony.Threads._ID, Telephony.Threads.DATE, Telephony.Threads.RECIPIENT_IDS,
             Telephony.Threads.SNIPPET, Telephony.Threads.MESSAGE_COUNT,
         )
+        // Chats from business senders without a TRAI suffix are sorted by their last 5 messages, not just the newest.
+        val recentCats: Map<Long, List<MessageClassifier.Category>> = run {
+            val ids = cr.query(threadsUri, arrayOf(Telephony.Threads._ID, Telephony.Threads.RECIPIENT_IDS), null, null, null).mapAll { c ->
+                val addr = c.str(Telephony.Threads.RECIPIENT_IDS).orEmpty().split(" ").firstNotNullOfOrNull { it.toLongOrNull()?.let(addresses::get) }
+                    ?: return@mapAll null
+                val snd = MessageClassifier.parseSender(addr)
+                c.long(Telephony.Threads._ID).takeIf {
+                    snd.type == MessageClassifier.SenderType.BUSINESS && snd.suffix == MessageClassifier.TraiSuffix.NONE && !snd.isRcs
+                }
+            }.filterNotNull()
+            runCatching {
+                ids.chunked(500).flatMap { db.meta().indexThreadCategories(it) }
+                    .groupBy({ it.threadId }, { runCatching { MessageClassifier.Category.valueOf(it.category) }.getOrDefault(MessageClassifier.Category.OTHER) })
+                    .mapValues { it.value.take(5) }
+            }.getOrDefault(emptyMap())
+        }
         cr.query(threadsUri, projection, null, null, "${Telephony.Threads.DATE} DESC").mapAll { c ->
             val threadId = c.long(Telephony.Threads._ID)
             val recipientIds = c.str(Telephony.Threads.RECIPIENT_IDS).orEmpty().split(" ").mapNotNull { it.toLongOrNull() }
@@ -348,9 +391,9 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             val sender = MessageClassifier.parseSender(address.substringBefore(","))
             val result = MessageClassifier.classify(sender, snippet)
             val ov = overrides[threadId]
-            val name = if (sender.type == MessageClassifier.SenderType.PERSONAL) contactName(address) else null
+            val name = if (sender.type == MessageClassifier.SenderType.PERSONAL) contactName(address) else businessName(address, sender)
             // Unknown phone numbers that send OTPs or bank alerts (not people you know) go to Transactions.
-            val autoTab = MessageClassifier.tabFor(sender, snippet).let { t ->
+            val autoTab = MessageClassifier.tabFor(sender, snippet, recentCats[threadId].orEmpty()).let { t ->
                 if (t == Tab.PERSONAL && name == null && result.category in setOf(
                         MessageClassifier.Category.OTP, MessageClassifier.Category.TRANSACTION, MessageClassifier.Category.BILL,
                     )
@@ -363,8 +406,8 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 threadId = threadId,
                 address = address,
                 name = name,
-                photo = if (name != null) contactPhoto(address) else null,
-                scam = if (scamOn) ScamDetector.check(sender, snippet, isContact = name != null) else null,
+                photo = if (name != null && sender.type == MessageClassifier.SenderType.PERSONAL) contactPhoto(address) else null,
+                scam = if (scamOn) ScamDetector.check(sender, snippet, isContact = name != null && sender.type == MessageClassifier.SenderType.PERSONAL) else null,
                 snippet = snippet.ifEmpty { "Media message" },
                 date = c.long(Telephony.Threads.DATE),
                 unread = unread[threadId] ?: 0,
@@ -552,6 +595,19 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         var spent = 0.0
         var received = 0.0
         var lastSpent = 0.0
+        val beneficiaryTxns = ArrayList<Txn>()
+        fun addToTotals(t: Txn) {
+            val isSpend = Categories.countsAsSpending(t.category)
+            val date = t.date
+            when {
+                !t.isInr || t.cardPay -> {}
+                date >= thisMonth && t.debit && !isSpend -> {}
+                date >= lastMonth && date < thisMonth && t.debit && !isSpend -> {}
+                date >= thisMonth && t.debit -> spent += t.amount
+                date >= thisMonth -> received += t.amount
+                date >= lastMonth && t.debit -> lastSpent += t.amount
+            }
+        }
         // Only messages the index marked as money-related are read again; everything else is skipped.
         syncIndex()
         val finIds = db.meta().indexFinIds(since)
@@ -575,7 +631,8 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 val category = MessageClassifier.classify(sender, body).category
                 val date = c.getLong(4)
                 val threadId = c.getLong(1)
-                val bank = sender.header?.let { Extractors.prettyHeader(it) } ?: address
+                // One name per bank family: SBYONO, SBIPSG and SBIINB are all "SBI".
+                val bank = FinanceRules.family(sender.header) ?: address
                 if (category != MessageClassifier.Category.OTP && category != MessageClassifier.Category.PROMOTION) {
                     Extractors.cardPayment(body)?.let { (tail, amt) -> cardPayments += CardPaymentSeen(bank, tail, date, amt) }
                     if (date > since60) Extractors.cardStatement(body)?.let { st ->
@@ -608,26 +665,23 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 if (t != null) {
                     tail = t.accountTail; isCard = t.isCard; balance = t.balance; isLimit = t.balanceIsLimit
                     val mode = Extractors.paymentMode(body)
-                    val cat = Categories.of(t.merchant, body, mode, t.debit)
-                    txns += Txn(c.getLong(0), threadId, date, bank, tail, isCard, t.amount, t.debit, t.merchant, mode, cat, t.currency, t.cardPay)
-                    val isSpend = Categories.countsAsSpending(cat)
-                    when {
-                        !t.isInr || t.cardPay -> {}
-                        date >= thisMonth && t.debit && !isSpend -> {}
-                        date >= lastMonth && date < thisMonth && t.debit && !isSpend -> {}
-                        date >= thisMonth && t.debit -> spent += t.amount
-                        date >= thisMonth -> received += t.amount
-                        date >= lastMonth && t.debit -> lastSpent += t.amount
-                    }
+                    val cat = if (FinanceRules.isOutgoingTransfer(body)) Categories.TRANSFER else Categories.of(t.merchant, body, mode, t.debit)
+                    val txn = Txn(c.getLong(0), threadId, date, bank, tail, isCard, t.amount, t.debit, t.merchant, mode, cat, t.currency, t.cardPay)
+                    // "NEFT … credited to Beneficiary": the bank usually also sends "A/c … debited". Count it once.
+                    if (FinanceRules.isOutgoingTransfer(body)) beneficiaryTxns += txn
+                    else { txns += txn; addToTotals(txn) }
                 } else {
                     val b = Extractors.balanceOnly(body) ?: continue
                     tail = b.first; isCard = false; balance = b.second; isLimit = false
                 }
+                // Telecom, billers, government and loyalty programmes are never accounts.
+                if (!FinanceRules.canBeAccount(sender.header, tail)) continue
                 val key = "$bank|${tail ?: "-"}"
                 val existing = accounts[key]
                 val credit = isCard && (isLimit || CREDIT_CARD.containsMatchIn(body))
+                val wallet = FinanceRules.kind(sender.header) == FinanceRules.Kind.WALLET
                 if (existing == null) {
-                    accounts[key] = Account(key, bank, tail, isCard, balance, isLimit, if (balance != null) date else 0L, date, threadId, credit)
+                    accounts[key] = Account(key, bank, tail, isCard, balance, isLimit, if (balance != null) date else 0L, date, threadId, credit, wallet)
                 } else {
                     var e = existing
                     if (e.balance == null && balance != null) e = e.copy(balance = balance, isLimit = isLimit, balanceAt = date)
@@ -647,6 +701,12 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 )
             st.copy(paid = full || st.smsId.toString() in markedPaid, paidFromSms = full, paidAmount = sum)
         }.sortedWith(compareBy<CardBill> { it.paid }.thenBy { it.dueEpochDay ?: Long.MAX_VALUE })
+        // Outgoing transfer confirmations count only when no matching debit (same amount, within a day) was seen.
+        for (b in beneficiaryTxns) {
+            val dup = txns.any { t -> t.debit && t.isInr && kotlin.math.abs(t.amount - b.amount) < 0.5 && kotlin.math.abs(t.date - b.date) <= 86_400_000L }
+            if (!dup) { txns += b; addToTotals(b) }
+        }
+        txns.sortByDescending { it.date }
         // Credit cards known only from statements still get a row.
         cards.forEach { st ->
             val key = "${st.bank}|${st.tail ?: "-"}"
@@ -654,7 +714,29 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             if (a == null) accounts[key] = Account(key, st.bank, st.tail, true, null, false, 0L, st.statementAt, st.threadId, isCredit = true)
             else if (!a.isCredit) accounts[key] = a.copy(isCard = true, isCredit = true)
         }
-        FinanceOverview(spent, received, lastSpent, accounts.values.toList(), txns, cards, subscriptions(mandates, txns))
+        // The same account seen through different senders or without its number: one row.
+        val merge = FinanceRules.mergeKeys(accounts.values.map { FinanceRules.AcctRef(it.key, it.bank, it.tail, it.isCredit) })
+        for ((from, to) in merge) {
+            val a = accounts.remove(from) ?: continue
+            val b = accounts[to] ?: continue
+            val newer = if (a.balanceAt > b.balanceAt) a else b
+            accounts[to] = b.copy(
+                balance = newer.balance ?: b.balance ?: a.balance, isLimit = if (newer.balance != null) newer.isLimit else b.isLimit,
+                balanceAt = maxOf(a.balanceAt, b.balanceAt), lastActivity = maxOf(a.lastActivity, b.lastActivity),
+                threadId = if (a.lastActivity > b.lastActivity) a.threadId else b.threadId,
+                isCard = a.isCard || b.isCard, isWallet = a.isWallet || b.isWallet,
+            )
+        }
+        val tailOf = merge.mapValues { (_, to) -> accounts[to]?.tail }
+        val mergedTxns = txns.map { t ->
+            val k = "${t.bank}|${t.tail ?: "-"}"
+            if (k in merge) t.copy(tail = tailOf[k]) else t
+        }
+        val mergedCards = cards.map { st ->
+            val k = "${st.bank}|${st.tail ?: "-"}"
+            if (k in merge) st.copy(tail = tailOf[k]) else st
+        }
+        FinanceOverview(spent, received, lastSpent, accounts.values.toList(), mergedTxns, mergedCards, subscriptions(mandates, mergedTxns))
     }
 
     /** Recurring payments: autopay notices plus subscription debits, one row per merchant. */
@@ -664,16 +746,23 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         val zone = java.time.ZoneId.systemDefault()
         val fromDebits = txns.filter { it.debit && it.isInr && it.category == Categories.SUBS && it.merchant != null }.map { t ->
             val d = java.time.Instant.ofEpochMilli(t.date).atZone(zone).toLocalDate()
-            Subscription(t.merchant!!, t.amount, t.date, d.plusMonths(1).toEpochDay(), false, t.threadId, t.smsId)
+            Subscription(t.merchant!!, t.amount, t.date, d.toEpochDay(), false, t.threadId, t.smsId)
         }
-        return (mandates + fromDebits).groupBy { key(it.merchant) }.filterKeys { it.isNotEmpty() }.values.map { list ->
+        val named = (mandates + fromDebits).map { it.copy(merchant = FinanceRules.serviceName(it.merchant)) }
+        return named.groupBy { key(it.merchant) }.filterKeys { it.isNotEmpty() }.values.map { list ->
             val latest = list.maxBy { it.lastDate }
-            // Roll the expected date forward month by month until it's in the future.
-            var next = java.time.LocalDate.ofEpochDay(list.maxOf { it.nextEpochDay })
-            while (next.isBefore(today.minusDays(3))) next = next.plusMonths(1)
-            latest.copy(nextEpochDay = next.toEpochDay(), viaMandate = list.any { it.viaMandate },
-                merchant = list.firstOrNull { it.viaMandate }?.merchant ?: latest.merchant)
-        }.sortedBy { it.nextEpochDay }
+            // Charge dates: a mandate notice's execution date, or the day a subscription was debited.
+            val chargeDays = list.map { s ->
+                if (s.viaMandate) java.time.LocalDate.ofEpochDay(s.nextEpochDay)
+                else java.time.Instant.ofEpochMilli(s.lastDate).atZone(zone).toLocalDate()
+            }
+            val r = FinanceRules.recurrence(chargeDays, today)
+            latest.copy(
+                nextEpochDay = (r.next ?: r.last).toEpochDay(), viaMandate = list.any { it.viaMandate },
+                merchant = list.firstOrNull { it.viaMandate }?.merchant ?: latest.merchant,
+                periodDays = r.periodDays, hasNext = r.next != null,
+            )
+        }.sortedWith(compareBy<Subscription> { !it.hasNext }.thenBy { if (it.hasNext) it.nextEpochDay else -it.nextEpochDay })
     }
 
     /** Search message text, sender numbers/IDs and contact names. Newest first. */

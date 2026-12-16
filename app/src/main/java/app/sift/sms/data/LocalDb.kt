@@ -129,6 +129,9 @@ data class MsgIndex(
     val direction: String?,
 )
 
+/** Row of [MetaDao.indexThreadCategories]; not a table. */
+data class ThreadCategory(val threadId: Long, val category: String)
+
 @Dao
 interface MetaDao {
     // ---- message index
@@ -143,6 +146,9 @@ interface MetaDao {
     fun indexTxnsSince(since: Long): List<MsgIndex>
     @Query("SELECT smsId FROM msg_index WHERE fin = 1 AND date > :since")
     fun indexFinIds(since: Long): List<Long>
+    /** Categories of the given chats' messages, newest first (for "majority of the last 5" tab sorting). */
+    @Query("SELECT threadId, category FROM msg_index WHERE threadId IN (:threadIds) ORDER BY date DESC")
+    fun indexThreadCategories(threadIds: List<Long>): List<ThreadCategory>
 
     @Query("SELECT * FROM blocked_sender ORDER BY addedAt DESC")
     fun blockedSenders(): Flow<List<BlockedSender>>

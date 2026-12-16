@@ -140,6 +140,24 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     val canReply = address.isNotBlank() && vm.sender.type == MessageClassifier.SenderType.PERSONAL
+    val chatSender = remember(address) { MessageClassifier.parseSender(address) }
+    var renaming by remember { mutableStateOf(false) }
+    if (renaming) {
+        var text by remember { mutableStateOf(vm.customSenderName() ?: title) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Rename sender") },
+            text = {
+                Column {
+                    androidx.compose.material3.OutlinedTextField(text, { text = it.take(40) }, singleLine = true, label = { Text("Name") })
+                    Text("Only on this phone. Leave empty to use the default name.", fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.renameSender(text); renaming = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+        )
+    }
     val subId = vm.sims.getOrNull(simIndex)?.subId
     val reversed = messages.asReversed()
     // Message selection (long-press): Copy / Star / Delete for one or many messages.
@@ -213,7 +231,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(title.ifBlank { "#" }, size = 40, photo = photo)
+                        Avatar(title.ifBlank { "#" }, size = 40, photo = photo, color = chatSender.rcsColor)
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +241,9 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                                     Icon(Icons.Outlined.NotificationsOff, "Muted", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            if (title != address && address.isNotBlank()) Text(address, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // RCS Business: name decoded from Google's sender ID; Sift can't check the verified badge offline.
+                            if (chatSender.isRcs) Text("RCS business · name from sender ID", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            else if (title != address && address.isNotBlank()) Text(address, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 },
@@ -238,6 +258,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                                 menu = false; vm.setMuted(!isMuted)
                                 Toast.makeText(ctx, if (isMuted) "Notifications on" else "Muted. Messages still arrive, silently.", Toast.LENGTH_SHORT).show()
                             })
+                            if (!canReply && address.isNotBlank()) DropdownMenuItem(text = { Text("Rename sender") }, onClick = { menu = false; renaming = true })
                             DropdownMenuItem(text = { Text("Block sender") }, onClick = {
                                 menu = false; vm.block(); Toast.makeText(ctx, "Blocked", Toast.LENGTH_SHORT).show(); onBack()
                             })

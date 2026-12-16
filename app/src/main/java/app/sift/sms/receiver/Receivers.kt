@@ -57,7 +57,8 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             val tab = app.db.meta().override(threadId)?.tab
                 ?.let { runCatching { MessageClassifier.Tab.valueOf(it) }.getOrNull() }
                 ?: MessageClassifier.tabFor(sender, body)
-            val title = sender.header ?: app.repo.contactName(address) ?: address
+            val title = app.repo.customSenderName(address)?.takeIf { sender.type == MessageClassifier.SenderType.BUSINESS }
+                ?: sender.header ?: app.repo.contactName(address) ?: address
             val prefs = app.settings.current
 
             val scam = if (!prefs.scamGuard) null else ScamDetector.check(sender, body, isContact = app.repo.contactName(address) != null)

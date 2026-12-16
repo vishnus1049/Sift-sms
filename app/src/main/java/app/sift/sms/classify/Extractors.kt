@@ -234,7 +234,10 @@ object Extractors {
     )
 
     fun prettyHeader(header: String): String =
-        BANKS[header.uppercase()] ?: BANKS[header] ?: header.lowercase().replaceFirstChar { it.uppercase() }
+        BANKS[header.uppercase()] ?: BANKS[header]
+            // Already a readable name (RCS display name, renamed sender): keep it.
+            ?: header.takeIf { h -> h.any { it == ' ' } || h.any(Char::isLowerCase) }
+            ?: header.lowercase().replaceFirstChar { it.uppercase() }
 
     private val TAIL = Regex(
         """\b(?:a/?c|acct|account|card|a/c\s*no\.?)\b[^0-9xX*]{0,18}?(?:ending(?:\s*(?:with|in))?\s*)?[:\-]?\s*[xX*.]+\s*(\d{3,6})\b|""" +
@@ -274,10 +277,13 @@ object Extractors {
         val fxMatch = FX_RX.findAll(text).firstOrNull { !inBalance(it.range.first) }
         val verbMatch = VERB_AMOUNT.findAll(text).firstOrNull { !inBalance(it.range.first) }
         if (amountMatch == null && fxMatch == null && verbMatch == null) return null
+        val outgoing = FinanceRules.isOutgoingTransfer(text)
         val debitAt = DEBIT_RX.find(text)?.range?.first
-        val creditAt = CREDIT_RX.find(text)?.range?.first
-        if (debitAt == null && creditAt == null) return null
+        // "If not received, SMS …" is not a credit.
+        val creditAt = CREDIT_RX.find(FinanceRules.maskNegated(text))?.range?.first
+        if (debitAt == null && creditAt == null && !outgoing) return null
         val debit = when {
+            outgoing -> true // "credited to Beneficiary A/c …": money you sent
             creditAt == null -> true
             debitAt == null -> false
             else -> debitAt <= creditAt
@@ -288,9 +294,11 @@ object Extractors {
         else verbMatch?.groupValues?.get(1)?.let(::money)?.takeIf { it > 0 }
             ?: amountMatch?.groupValues?.get(1)?.let(::money) ?: return null
         val tailMatch = TAIL.find(text)
-        val tail = tailMatch?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
-        val isCard = tailMatch?.value?.contains("card", ignoreCase = true) == true ||
-            RX_EXTRACTORS_2.containsMatchIn(text)
+        // In an outgoing transfer the A/c number is usually the beneficiary's, never treat it as yours.
+        val tail = if (outgoing) FinanceRules.ownTailInTransfer(text)
+        else tailMatch?.let { (it.groupValues[1].ifEmpty { it.groupValues[2] }).takeLast(4) }
+        val isCard = !outgoing && (tailMatch?.value?.contains("card", ignoreCase = true) == true ||
+            RX_EXTRACTORS_2.containsMatchIn(text))
         var balance: Double? = null
         var isLimit = false
         for (k in BAL_KEY.findAll(text)) {
@@ -300,7 +308,7 @@ object Extractors {
             isLimit = k.value.contains("l", ignoreCase = true) && RX_EXTRACTORS_3.containsMatchIn(k.value)
             break
         }
-        val merchant = MERCHANT_RX.asSequence().mapNotNull { rx ->
+        val merchant = (if (outgoing) FinanceRules.beneficiaryLabel(text) else null) ?: MERCHANT_RX.asSequence().mapNotNull { rx ->
             rx.find(text)?.groupValues?.get(1)?.trim()?.trimEnd('.', ',')
         }.firstOrNull { it.length >= 2 && !MERCHANT_STOP.containsMatchIn(it) && it.any(Char::isLetter) }
         val cardPay = !debit && cardPayment(text) != null
@@ -503,6 +511,7 @@ object Extractors {
     private val MANDATE_WORD = Regex("""e-?\s*mandate|\bmandate\b|merchantmandate|auto\s*-?\s*pay|auto\s*-?\s*debit|standing\s*instruction|\bsi\b|\bnach\b|recurring\s*payment""", RegexOption.IGNORE_CASE)
     private val MANDATE_FUTURE = Regex("""will\s*be\s*(?:deducted|debited|charged|processed|executed|auto-?debited)|is\s*scheduled|scheduled\s*(?:for|on)|upcoming|due\s*on|pre-?debit""", RegexOption.IGNORE_CASE)
     private val MANDATE_MERCHANT = listOf(
+        Regex("""\b(?:auto\s*-?\s*pay|e-?\s*mandate|standing\s*instruction)\s+(?:for|of|to)\s+([A-Za-z0-9][A-Za-z0-9 .&'-]{1,40}?)(?:\s*[.,;]|\s+(?:unique|umn|on|via|from|is)\b|\s*$)""", RegexOption.IGNORE_CASE),
         Regex("""\bfor\s+([A-Za-z0-9][A-Za-z0-9 .&'-]{1,40}?)\s+(?:mandate|e-?mandate|autopay|subscription)\b""", RegexOption.IGNORE_CASE),
         Regex("""\btowards\s+([A-Za-z0-9][A-Za-z0-9 .&'-]{1,40}?)(?:\s+for\b|\s+mandate\b|[.,]|\s*$)""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:to|for)\s+([A-Z][A-Za-z0-9 .&'-]{1,40}?)\s+(?:on|UMN|via)\b"""),
@@ -518,8 +527,8 @@ object Extractors {
             ds.firstOrNull { d -> keys.any { it <= d.start && d.start - it <= 25 } } ?: ds.firstOrNull()
         }?.date
         val merchant = MANDATE_MERCHANT.asSequence().mapNotNull { it.find(text)?.groupValues?.get(1)?.trim() }
-            .firstOrNull { m -> m.any(Char::isLetter) && !RX_EXTRACTORS_13.containsMatchIn(m) }
-            ?.replace(RX_EXTRACTORS_14, " ")
+            .firstOrNull { m -> m.any(Char::isLetter) && !RX_EXTRACTORS_13.containsMatchIn(m) && !FinanceRules.isGenericMandateWord(m) }
+            ?.replace(RX_EXTRACTORS_14, " ")?.let(FinanceRules::serviceName)
         // The paying bank asks you to keep money in the account; the UPI-app bank talks about the merchant mandate.
         val viaUpi = !RX_EXTRACTORS_15.containsMatchIn(text) &&
             RX_EXTRACTORS_16.containsMatchIn(text)

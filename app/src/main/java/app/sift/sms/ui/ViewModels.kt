@@ -439,7 +439,8 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
             val a = repo.addressOf(threadId) ?: NewChatAddress.get(threadId) ?: ChatState.draftAddress(threadId).orEmpty()
             _address.value = a
             val sender = MessageClassifier.parseSender(a)
-            _title.value = sender.header ?: repo.contactName(a) ?: a
+            _title.value = repo.customSenderName(a)?.takeIf { sender.type == MessageClassifier.SenderType.BUSINESS }
+                ?: sender.header ?: repo.contactName(a) ?: a
             _photo.value = repo.contactPhoto(a)
         }
         load()
@@ -493,6 +494,15 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
 
     val muted = ChatState.muted
     fun setMuted(on: Boolean) = ChatState.setMuted(threadId, on)
+
+    /** Your own name for a business sender (empty = back to the default). Stored on the phone only. */
+    fun renameSender(name: String) {
+        val a = _address.value
+        if (a.isBlank()) return
+        repo.setCustomSenderName(a, name)
+        _title.value = name.trim().ifEmpty { null } ?: sender.header ?: a
+    }
+    fun customSenderName(): String? = _address.value.takeIf { it.isNotBlank() }?.let(repo::customSenderName)
     val savedDraft: String get() = ChatState.draft(threadId)
     fun saveDraft(text: String) = ChatState.setDraft(threadId, text, _address.value)
 

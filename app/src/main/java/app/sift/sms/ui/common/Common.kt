@@ -50,15 +50,17 @@ private val avatarColors = listOf(
 )
 
 @Composable
-fun Avatar(label: String, modifier: Modifier = Modifier, size: Int = 44, photo: String? = null) {
+fun Avatar(label: String, modifier: Modifier = Modifier, size: Int = 44, photo: String? = null, color: String? = null) {
     val bitmap = photo?.let { rememberContactPhoto(it) }
     if (bitmap != null) {
         Image(bitmap, null, modifier.size(size.dp).clip(CircleShape), contentScale = ContentScale.Crop)
         return
     }
     val letter = label.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() ?: '#'
-    val color = avatarColors[(label.hashCode() and 0x7fffffff) % avatarColors.size]
-    Box(modifier.size(size.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+    // Brand colour from an RCS Business sender, else a stable colour from the name.
+    val bg = color?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+        ?: avatarColors[(label.hashCode() and 0x7fffffff) % avatarColors.size]
+    Box(modifier.size(size.dp).background(bg, CircleShape), contentAlignment = Alignment.Center) {
         Text(letter.toString(), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size / 2.4).sp)
     }
 }
