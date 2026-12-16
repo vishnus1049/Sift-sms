@@ -751,7 +751,7 @@ fun MessageRulesScreen(vm: MainViewModel, onBack: () -> Unit) {
             item { SectionHeader("Always show in tab") }
             if (rules.isEmpty()) item {
                 Text(
-                    "Long-press a conversation in the inbox and choose “Always show in…” to add a rule.",
+                    "Long-press a conversation in the inbox and tap Move to (folder icon) to add a rule.",
                     Modifier.padding(start = 72.dp, end = 22.dp, bottom = 8.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

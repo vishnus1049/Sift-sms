@@ -96,7 +96,8 @@ object Notifier {
         val channel = when {
             result.category == Category.OTP -> CH_OTP
             tab == Tab.PERSONAL -> CH_PERSONAL
-            tab == Tab.PROMOTIONS -> CH_PROMO
+            // Money alerts keep the Transactions channel even in a chat moved to Promotions (card debits must not go silent).
+            tab == Tab.PROMOTIONS && result.category != Category.TRANSACTION -> CH_PROMO
             else -> CH_TXN
         }
         if (channel == CH_PROMO && silentPromotions) return

@@ -396,10 +396,6 @@ private fun MessagesPage(
                 onDelete = { deleteIds = selected; confirmDelete = true },
                 onPin = { vm.pinMany(selected, !selectedConvs.all { it.pinned }); selected = emptySet() },
                 pinLabel = if (selectedConvs.isNotEmpty() && selectedConvs.all { it.pinned }) "Unpin" else "Pin to top",
-                currentTab = when (MsgTab.entries[pager.currentPage]) {
-                    MsgTab.PERSONAL -> InboxTab.PERSONAL; MsgTab.TRANSACTIONS -> InboxTab.TRANSACTIONS
-                    MsgTab.PROMOTIONS -> InboxTab.PROMOTIONS; else -> null
-                },
                 onMove = { moveIds = selected },
             )
         } else Header("Messages") {
@@ -533,6 +529,7 @@ private fun MoveSheet(count: Int, current: InboxTab?, onDismiss: () -> Unit, onM
             }
             Text(
                 "New messages from ${if (count > 1) "these senders" else "this sender"} will also go here. " +
+                    (if (choice == InboxTab.PROMOTIONS) "OTPs and bank alerts still notify and are never removed by promotion clean-up. " else "") +
                     "Undo any time in Settings → Message rules.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp, bottom = 20.dp),
             )
@@ -604,8 +601,7 @@ private fun CardBillsHeader(vm: MainViewModel, openThread: (Long) -> Unit) {
 @Composable
 private fun SelectionBar(
     count: Int, onClose: () -> Unit, onRead: () -> Unit, onArchive: () -> Unit, onBlock: () -> Unit,
-    onDelete: () -> Unit, onPin: () -> Unit, pinLabel: String, onMove: (InboxTab) -> Unit,
-    currentTab: InboxTab? = null,
+    onDelete: () -> Unit, onPin: () -> Unit, pinLabel: String, onMove: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -615,19 +611,14 @@ private fun SelectionBar(
         ) {
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Cancel selection") }
             Text("$count selected", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            IconButton(onClick = onRead) { Icon(Icons.Default.DoneAll, "Mark as read") }
+            IconButton(onClick = onMove) { Icon(Icons.Outlined.DriveFileMove, "Move to") }
             IconButton(onClick = onArchive) { Icon(Icons.Outlined.Archive, "Archive") }
             IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                    DropdownMenuItem(text = { Text("Mark as read") }, onClick = { menu = false; onRead() })
                     DropdownMenuItem(text = { Text(pinLabel) }, onClick = { menu = false; onPin() })
-                    InboxTab.entries.filter { it != currentTab }.forEach { t ->
-                        DropdownMenuItem(
-                            text = { Text("Always show in ${t.name.lowercase().replaceFirstChar { it.uppercase() }}") },
-                            onClick = { menu = false; onMove(t) },
-                        )
-                    }
                     DropdownMenuItem(text = { Text("Block sender") }, onClick = { menu = false; onBlock() })
                 }
             }

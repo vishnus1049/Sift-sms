@@ -910,6 +910,8 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
     private fun isPhoneNumber(address: String) = address.none { it.isLetter() } && address.count { it.isDigit() } >= 6
 
     /** Moves promotional SMS older than [days] days to Bin as one "Auto-cleaned promotions" item. Starred ones stay. */
+    private val KEEP_ON_PROMO_CLEANUP = setOf(MessageClassifier.Category.TRANSACTION, MessageClassifier.Category.BILL, MessageClassifier.Category.OTP)
+
     suspend fun cleanPromotions(days: Int): Int = withContext(Dispatchers.IO) {
         if (days <= 0 || !has(Manifest.permission.READ_SMS)) return@withContext 0
         val cutoff = System.currentTimeMillis() - days * 86_400_000L
@@ -923,9 +925,13 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             if (id in starred) return@mapAll null
             val sender = MessageClassifier.parseSender(c.str(Telephony.Sms.ADDRESS).orEmpty())
             if (sender.type != MessageClassifier.SenderType.BUSINESS) return@mapAll null
+            val body = c.str(Telephony.Sms.BODY).orEmpty()
             val tab = overrides[c.long(Telephony.Sms.THREAD_ID)]?.tab?.let { runCatching { MessageClassifier.Tab.valueOf(it) }.getOrNull() }
-                ?: MessageClassifier.tabFor(sender, c.str(Telephony.Sms.BODY).orEmpty())
-            if (tab == MessageClassifier.Tab.PROMOTIONS) id else null
+                ?: MessageClassifier.tabFor(sender, body)
+            if (tab != MessageClassifier.Tab.PROMOTIONS) return@mapAll null
+            // A chat the user moved to Promotions can still carry bank alerts, bills and OTPs: never auto-bin those (Finance reads them).
+            val category = MessageClassifier.classify(sender, body).category
+            if (category in KEEP_ON_PROMO_CLEANUP) null else id
         }.filterNotNull()
         if (ids.isEmpty()) return@withContext 0
         val batch = "p-" + java.util.UUID.randomUUID()
