@@ -2,6 +2,8 @@
 
 package app.sift.sms.ui.settings
 
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhonelinkLock
@@ -177,6 +179,9 @@ private fun BackupNotice() {
         }
     }
 }
+
+private const val PRIVACY_URL = "https://vstechlabs-apps.github.io/Sift-sms/privacy.html"
+private const val CONTACT_EMAIL = "vstechlabs.apps@gmail.com"
 
 /** Settings tabs: short pages instead of one long scroll. */
 private val SETTINGS_TABS = listOf(
@@ -523,6 +528,16 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             if (tab == 0) {
             item { SectionHeader("About") }
             item { FlatRow(Icons.Outlined.Lock, "Privacy", "No internet permission. Messages never leave your phone.") }
+            item {
+                FlatRow(Icons.Outlined.Policy, "Privacy policy", "Opens in your browser", onClick = {
+                    runCatching {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(PRIVACY_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure { Toast.makeText(ctx, PRIVACY_URL, Toast.LENGTH_LONG).show() }
+                })
+            }
+            item { FlatRow(Icons.Outlined.Email, "Contact", CONTACT_EMAIL, onClick = {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:$CONTACT_EMAIL")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }) }
             item { FlatRow(Icons.Outlined.Info, "Version", value = version) }
             item { FlatRow(Icons.Outlined.CheckCircle, "Open source licences", "Android Jetpack, Material Components (Apache 2.0)") }
             }
