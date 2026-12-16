@@ -208,7 +208,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         "Restored ${r.sms} SMS and ${r.mms} MMS" + if (r.skipped > 0) " · ${r.skipped} already here, skipped" else ""
     }
 
-    fun exportCsv(target: Uri) = runBackup("Exporting") { b ->
+    fun exportAllMessagesCsv(target: Uri) = runBackup("Exporting") { b ->
         val n = b.exportCsv(target, { repo.contactName(it) }) { p -> _backup.value = _backup.value.copy(done = p.done, total = p.total) }
         "Exported $n messages to CSV"
     }

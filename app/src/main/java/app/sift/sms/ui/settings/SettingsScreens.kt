@@ -80,6 +80,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SimCard
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
@@ -375,7 +376,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
     val importLauncher = rememberLauncherForActivityResult(LocalOnlyOpenDocument()) { uri ->
         uri?.let { u -> vm.checkEncrypted(u) { enc -> if (enc) restoreUri = u else vm.importBackup(u) } }
     }
-    val csvLauncher = rememberLauncherForActivityResult(LocalOnlyCreateDocument("text/csv")) { uri -> uri?.let { vm.exportCsv(it) } }
+    val csvLauncher = rememberLauncherForActivityResult(LocalOnlyCreateDocument("text/csv")) { uri -> uri?.let { vm.exportAllMessagesCsv(it) } }
     fun stamp() = SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date())
     fun launchExport(encrypted: Boolean) {
         runCatching { exportLauncher.launch("sift-backup-" + stamp() + if (encrypted) ".siftbak" else ".xml") }
