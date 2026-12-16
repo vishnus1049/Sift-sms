@@ -1026,8 +1026,7 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
             Security.authenticate(act, "Unlock Finance") { ok -> if (ok) vm.financeUnlocked.value = true }
         }
     }
-    LaunchedEffect(Unit) { if (locked) unlock() }
-    // Coming back to the app with Finance open: ask again once Sift is on screen.
+    // Ask when Finance opens and each time Sift comes back to the front (fires once on entry too).
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (locked) unlock() }
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         uri?.let { vm.exportCsv(it) }
