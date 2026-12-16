@@ -17,6 +17,11 @@ object Security {
         BiometricManager.from(context).canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_SUCCESS
 
     fun authenticate(activity: FragmentActivity, title: String, onResult: (Boolean) -> Unit) {
+        // A prompt started while the app is in the background is silently dropped on some phones.
+        if (!activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            onResult(false)
+            return
+        }
         if (!available(activity)) {
             Toast.makeText(activity, "Set up a screen lock or fingerprint in phone Settings first", Toast.LENGTH_LONG).show()
             onResult(false)

@@ -160,6 +160,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
+        // Android cancels an open fingerprint prompt when we leave; some phones (e.g. Vivo) don't
+        // report it, so forget it here or the next Unlock would be ignored.
+        prompting = false
         if (isChangingConfigurations) return
         // Lock again after leaving the app: right away, or after the chosen auto-lock delay.
         if (sift.settings.current.lockDelaySec <= 0) relock() else stoppedAt = android.os.SystemClock.elapsedRealtime()
@@ -173,9 +176,14 @@ class MainActivity : FragmentActivity() {
     }
 
     private var prompting = false
+    private var promptAt = 0L
     private fun unlockApp() {
-        if (prompting) return
+        // Only ask while Sift is actually on screen.
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (prompting && now - promptAt < 30_000) return // a prompt is really open
         prompting = true
+        promptAt = now
         Security.authenticate(this, "Unlock Sift SMS") { ok ->
             prompting = false
             if (ok) appUnlocked = true
@@ -254,7 +262,8 @@ class MainActivity : FragmentActivity() {
 
 @Composable
 private fun AppLockScreen(onUnlock: () -> Unit) {
-    LaunchedEffect(Unit) { onUnlock() }
+    // Ask each time the app comes to the front (not while it's being drawn in the background).
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { onUnlock() }
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
