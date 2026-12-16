@@ -2,6 +2,8 @@
 
 package app.sift.sms.ui.conversation
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.StarBorder
@@ -144,6 +146,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
     var details by remember { mutableStateOf<Message?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     BackHandler(enabled = selecting) { selected = emptySet() }
     LaunchedEffect(messages) { // drop ids that no longer exist
         if (selecting) selected = selected.filter { id -> messages.any { it.id == id } }.toSet()
@@ -257,7 +260,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                     quickReplies = if (prefs.quickReplies && draft.isEmpty()) prefs.quickReplyList else emptyList(),
                     simLabel = if (vm.sims.size > 1) vm.sims[simIndex].label else null,
                     onSwitchSim = { simIndex = (simIndex + 1) % vm.sims.size.coerceAtLeast(1) },
-                    onSend = { vm.send(draft, subId); draft = ""; vm.saveDraft("") },
+                    onSend = { vm.send(draft, subId); draft = ""; vm.saveDraft(""); scope.launch { listState.animateScrollToItem(0) } },
                 )
             } else if (address.isNotBlank()) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -291,7 +294,6 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
             }
         }
         // Opened from a transaction, OTP, reminder or search result: jump to that message and flash it.
-        val listState = rememberLazyListState()
         var focusId by remember { mutableStateOf(PendingFocus.take(vm.threadId)) }
         var flashId by remember { mutableStateOf<Long?>(null) }
         LaunchedEffect(messages, focusId) {
@@ -303,6 +305,21 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
             flashId = id
             kotlinx.coroutines.delay(2200)
             flashId = null
+        }
+        // Keep the newest message in view: after sending, when one arrives while you're at the bottom,
+        // and when the keyboard opens.
+        val newestId = reversed.firstOrNull()?.id
+        val newestOutgoing = reversed.firstOrNull()?.incoming == false
+        var lastNewest by remember { mutableStateOf<Long?>(null) }
+        LaunchedEffect(newestId) {
+            val prev = lastNewest
+            lastNewest = newestId
+            if (prev == null || newestId == null || newestId == prev || focusId != null) return@LaunchedEffect
+            if (newestOutgoing || listState.firstVisibleItemIndex <= 1) listState.animateScrollToItem(0)
+        }
+        val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+        LaunchedEffect(imeBottom > 0) {
+            if (imeBottom > 0 && listState.firstVisibleItemIndex <= 1) listState.animateScrollToItem(0)
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
