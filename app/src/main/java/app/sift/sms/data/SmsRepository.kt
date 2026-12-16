@@ -846,11 +846,23 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             }
             val threadId = cr.query(uri, arrayOf(Telephony.Sms.THREAD_ID), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: m.threadId
+            if (threadId != m.threadId) carryOverride(m.threadId, threadId)
             db.meta().moveReminder(m.origId, newId, threadId)
             if (m.starred) db.meta().star(StarredMessage(newId, threadId, m.address, m.body, m.date))
         }
         db.meta().binDeleteBatches(batches.toList())
         restored
+    }
+
+    /**
+     * A whole deleted chat comes back from Bin under a new thread id. Keep the user's "Move to" tab and pin
+     * from the old chat, unless the new chat already has its own choice.
+     */
+    private suspend fun carryOverride(oldThreadId: Long, newThreadId: Long) {
+        val old = db.meta().override(oldThreadId) ?: return
+        if (old.tab == null && !old.pinned) return
+        val cur = db.meta().override(newThreadId) ?: ThreadOverride(newThreadId)
+        db.meta().setOverride(cur.copy(tab = cur.tab ?: old.tab, pinned = cur.pinned || old.pinned))
     }
 
     suspend fun deleteFromBin(batches: Collection<String>) = withContext(Dispatchers.IO) { db.meta().binDeleteBatches(batches.toList()) }
