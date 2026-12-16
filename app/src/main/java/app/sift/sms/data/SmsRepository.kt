@@ -702,8 +702,19 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS),
             "${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadId.toString()), "${Telephony.Sms.DATE} DESC",
         )?.use { if (it.moveToFirst()) it.getString(0) else null }
+            ?: threadRecipients(threadId)
             ?: conversations().firstOrNull { it.threadId == threadId }?.address
     }
+
+    /** Number(s) of a chat straight from its thread record: works for a new, still-empty chat. */
+    private fun threadRecipients(threadId: Long): String? = runCatching {
+        val ids = cr.query(
+            Uri.parse("content://mms-sms/conversations?simple=true"), arrayOf("recipient_ids"),
+            "_id = ?", arrayOf(threadId.toString()), null,
+        )?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return null
+        val map = canonicalAddresses()
+        ids.split(' ').mapNotNull { it.toLongOrNull()?.let(map::get) }.joinToString(",").ifBlank { null }
+    }.getOrNull()
 
     // ------------------------------------------------------------ writing (default SMS app only)
 

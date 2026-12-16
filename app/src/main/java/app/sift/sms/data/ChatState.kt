@@ -52,3 +52,10 @@ object PendingFocus {
     fun set(threadId: Long, messageId: Long) { target = threadId to messageId }
     fun take(threadId: Long): Long? = target?.takeIf { it.first == threadId }?.second?.also { target = null }
 }
+
+/** Number picked on the New message screen, for a chat that has no messages yet. */
+object NewChatAddress {
+    private val map = java.util.concurrent.ConcurrentHashMap<Long, String>()
+    fun set(threadId: Long, address: String) { map[threadId] = address }
+    fun get(threadId: Long): String? = map[threadId]
+}

@@ -1,5 +1,6 @@
 package app.sift.sms.ui
 
+import app.sift.sms.data.NewChatAddress
 import app.sift.sms.data.InboxCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -378,7 +379,7 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
 
     init {
         viewModelScope.launch {
-            val a = repo.addressOf(threadId).orEmpty()
+            val a = repo.addressOf(threadId) ?: NewChatAddress.get(threadId).orEmpty()
             _address.value = a
             val sender = MessageClassifier.parseSender(a)
             _title.value = sender.header ?: repo.contactName(a) ?: a

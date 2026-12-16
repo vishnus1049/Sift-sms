@@ -3,6 +3,7 @@
 package app.sift.sms.ui.search
 
 import app.sift.sms.data.PendingFocus
+import app.sift.sms.data.NewChatAddress
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.text.font.FontWeight
@@ -156,6 +157,7 @@ fun NewMessageScreen(onBack: () -> Unit, openThread: (threadId: Long) -> Unit) {
 
     fun go(number: String) = scope.launch {
         val id = withContext(Dispatchers.IO) { repo.threadIdFor(number) }
+        NewChatAddress.set(id, number)
         openThread(id)
     }
 
