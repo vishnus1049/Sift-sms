@@ -1223,7 +1223,7 @@ private fun FinanceOverviewTab(f: FinanceOverview, openTxn: (Txn) -> Unit, onCat
                         }
                     }
                     Text(
-                        "Worked out from bank and UPI SMS, so some payments may be missed or counted twice.",
+                        "Worked out from bank and UPI SMS, so some payments may be missed or counted twice. Some banks no longer send SMS for small payments (e.g. Axis Bank, ₹500 or less), so those may not appear.",
                         fontSize = 11.sp, color = onCard.copy(alpha = 0.7f), modifier = Modifier.padding(top = 10.dp),
                     )
                 }
