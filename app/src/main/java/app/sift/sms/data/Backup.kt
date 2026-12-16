@@ -31,14 +31,23 @@ class Backup(private val context: Context) {
 
     private fun count(uri: Uri): Int = cr.query(uri, arrayOf("_id"), null, null, null)?.use { it.count } ?: 0
 
-    suspend fun export(target: Uri, onProgress: (Progress) -> Unit): Result = withContext(Dispatchers.IO) {
+    class WrongPassword : Exception("Wrong password")
+
+    /** True if the file is a password-protected Sift backup (needs a password to restore). */
+    suspend fun isEncrypted(source: Uri): Boolean = withContext(Dispatchers.IO) {
+        cr.openInputStream(source)?.use { i -> val h = ByteArray(MAGIC.size); i.read(h) == MAGIC.size && h.contentEquals(MAGIC) } ?: false
+    }
+
+    suspend fun export(target: Uri, password: CharArray? = null, onProgress: (Progress) -> Unit): Result = withContext(Dispatchers.IO) {
         val smsTotal = count(Telephony.Sms.CONTENT_URI)
         val mmsTotal = count(Telephony.Mms.CONTENT_URI)
         val total = smsTotal + mmsTotal
         var done = 0
         var smsCount = 0
         var mmsCount = 0
-        val out = BufferedOutputStream(cr.openOutputStream(target, "wt") ?: error("Can't open file"))
+        val raw = cr.openOutputStream(target, "wt") ?: error("Can't open file")
+        // Encrypted: "SIFTENC1" + salt + IV, then the same XML sealed with AES-256-GCM (key from the password).
+        val out = BufferedOutputStream(if (password != null) encryptingStream(raw, password) else raw)
         out.use { os ->
             val x = Xml.newSerializer()
             x.setOutput(os, "UTF-8")
@@ -155,10 +164,77 @@ class Backup(private val context: Context) {
         Result(smsCount, mmsCount, 0)
     }
 
+    // ------------------------------------------------------------ encryption (AES-256-GCM, PBKDF2)
+
+    private fun key(password: CharArray, salt: ByteArray): javax.crypto.spec.SecretKeySpec {
+        val spec = javax.crypto.spec.PBEKeySpec(password, salt, KDF_ROUNDS, 256)
+        val bytes = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        return javax.crypto.spec.SecretKeySpec(bytes, "AES")
+    }
+
+    private fun encryptingStream(raw: java.io.OutputStream, password: CharArray): java.io.OutputStream {
+        val rnd = java.security.SecureRandom()
+        val salt = ByteArray(16).also(rnd::nextBytes)
+        val iv = ByteArray(12).also(rnd::nextBytes)
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, key(password, salt), javax.crypto.spec.GCMParameterSpec(128, iv))
+        raw.write(MAGIC); raw.write(salt); raw.write(iv)
+        return javax.crypto.CipherOutputStream(raw, c)
+    }
+
+    /** Plain XML passes through; an encrypted backup is unlocked with [password] (whole file checked first). */
+    private fun openPlain(input: java.io.InputStream, password: CharArray?): java.io.InputStream {
+        val b = java.io.BufferedInputStream(input)
+        b.mark(MAGIC.size)
+        val head = ByteArray(MAGIC.size)
+        val n = b.read(head)
+        if (n != MAGIC.size || !head.contentEquals(MAGIC)) { b.reset(); return b }
+        if (password == null) throw WrongPassword()
+        val salt = ByteArray(16); val iv = ByteArray(12)
+        java.io.DataInputStream(b).apply { readFully(salt); readFully(iv) }
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.DECRYPT_MODE, key(password, salt), javax.crypto.spec.GCMParameterSpec(128, iv))
+        // Decrypt fully before restoring anything, so a wrong password inserts nothing.
+        val plain = try { c.doFinal(b.readBytes()) } catch (e: javax.crypto.AEADBadTagException) { throw WrongPassword() }
+        return java.io.ByteArrayInputStream(plain)
+    }
+
+    // ------------------------------------------------------------ CSV export (read-only, for Excel/Sheets)
+
+    suspend fun exportCsv(target: Uri, contactName: (String) -> String?, onProgress: (Progress) -> Unit): Int = withContext(Dispatchers.IO) {
+        val total = count(Telephony.Sms.CONTENT_URI)
+        var done = 0
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH)
+        val time = SimpleDateFormat("HH:mm:ss", Locale.ENGLISH)
+        fun q(v: String) = "\"" + v.replace("\"", "\"\"") + "\""
+        (cr.openOutputStream(target, "wt") ?: error("Can't open file")).bufferedWriter(Charsets.UTF_8).use { w ->
+            w.write("\uFEFF") // so Excel opens it as UTF-8
+            w.write("Date,Time,Direction,Number,Contact,Message\r\n")
+            cr.query(
+                Telephony.Sms.CONTENT_URI,
+                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.BODY),
+                null, null, "${Telephony.Sms.DATE} ASC",
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    coroutineContext.ensureActive()
+                    val addr = c.getString(0).orEmpty()
+                    val d = Date(c.getLong(1))
+                    val dir = if (c.getInt(2) == Telephony.Sms.MESSAGE_TYPE_INBOX) "Received" else "Sent"
+                    w.write(listOf(day.format(d), time.format(d), dir, addr, contactName(addr).orEmpty(), c.getString(3).orEmpty()).joinToString(",") { q(it) })
+                    w.write("\r\n")
+                    if (++done % 200 == 0) onProgress(Progress(done, total))
+                }
+            }
+        }
+        onProgress(Progress(total, total))
+        done
+    }
+
     /** XML 1.0 can't carry some control characters; drop them. */
     private fun clean(s: String) = s.filter { it == '\n' || it == '\r' || it == '\t' || it >= ' ' }
 
-    suspend fun import(source: Uri, onProgress: (Progress) -> Unit): Result = withContext(Dispatchers.IO) {
+    suspend fun import(source: Uri, password: CharArray? = null, onProgress: (Progress) -> Unit): Result = withContext(Dispatchers.IO) {
         // Existing messages, to skip duplicates when a backup is restored twice.
         val existingSms = HashSet<String>()
         cr.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.DATE, Telephony.Sms.BODY), null, null, null)?.use { c ->
@@ -173,7 +249,7 @@ class Backup(private val context: Context) {
         var mms = 0
         var skipped = 0
         var total = 0
-        cr.openInputStream(source)?.use { input ->
+        (cr.openInputStream(source) ?: error("Can't open file")).let { openPlain(it, password) }.use { input ->
             val p = Xml.newPullParser()
             p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
             p.setInput(input, null)
@@ -244,7 +320,7 @@ class Backup(private val context: Context) {
                 }
                 ev = p.next()
             }
-        } ?: error("Can't open file")
+        }
         onProgress(Progress(sms + mms + skipped, total))
         Result(sms, mms, skipped)
     }
@@ -277,3 +353,6 @@ class Backup(private val context: Context) {
         true
     }.getOrDefault(false)
 }
+
+private val MAGIC = "SIFTENC1".toByteArray(Charsets.US_ASCII)
+private const val KDF_ROUNDS = 120_000

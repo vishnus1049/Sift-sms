@@ -2,6 +2,7 @@
 
 package app.sift.sms.ui.settings
 
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.ui.text.font.FontWeight
@@ -183,6 +184,33 @@ private fun BackupNotice() {
 private const val PRIVACY_URL = "https://vstechlabs-apps.github.io/Sift-sms/privacy.html"
 private const val CONTACT_EMAIL = "vstechlabs.apps@gmail.com"
 
+@Composable
+private fun PasswordDialog(title: String, confirm: Boolean, note: String, onDismiss: () -> Unit, onOk: (CharArray) -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    var pw2 by remember { mutableStateOf("") }
+    var show by remember { mutableStateOf(false) }
+    val tooShort = confirm && pw.length < 6
+    val mismatch = confirm && pw2.isNotEmpty() && pw != pw2
+    val ok = pw.isNotEmpty() && !tooShort && (!confirm || pw == pw2)
+    val vt = if (show) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(note, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(pw, { pw = it }, label = { Text("Password") }, singleLine = true, visualTransformation = vt,
+                    supportingText = if (confirm) ({ Text("At least 6 characters") }) else null,
+                    trailingIcon = { IconButton(onClick = { show = !show }) { Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, "Show") } })
+                if (confirm) OutlinedTextField(pw2, { pw2 = it }, label = { Text("Confirm password") }, singleLine = true, visualTransformation = vt,
+                    isError = mismatch, supportingText = if (mismatch) ({ Text("Passwords don't match") }) else null)
+            }
+        },
+        confirmButton = { TextButton(enabled = ok, onClick = { onOk(pw.toCharArray()) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 /** Settings tabs: short pages instead of one long scroll. */
 private val SETTINGS_TABS = listOf(
     "General" to Icons.Outlined.Tune,
@@ -335,8 +363,58 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         else Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(LocalOnlyCreateDocument("application/xml")) { uri -> uri?.let { vm.exportBackup(it) } }
-    val importLauncher = rememberLauncherForActivityResult(LocalOnlyOpenDocument()) { uri -> uri?.let { vm.importBackup(it) } }
+    // Backup: choose Standard or Encrypted, then where to save. Restore asks for the password only when needed.
+    var backupPassword by remember { mutableStateOf<CharArray?>(null) }
+    var askBackupKind by remember { mutableStateOf(false) }
+    var askNewPassword by remember { mutableStateOf(false) }
+    var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(LocalOnlyCreateDocument("application/octet-stream")) { uri ->
+        val pw = backupPassword; backupPassword = null
+        if (uri != null) vm.exportBackup(uri, pw) else pw?.fill(' ')
+    }
+    val importLauncher = rememberLauncherForActivityResult(LocalOnlyOpenDocument()) { uri ->
+        uri?.let { u -> vm.checkEncrypted(u) { enc -> if (enc) restoreUri = u else vm.importBackup(u) } }
+    }
+    val csvLauncher = rememberLauncherForActivityResult(LocalOnlyCreateDocument("text/csv")) { uri -> uri?.let { vm.exportCsv(it) } }
+    fun stamp() = SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date())
+    fun launchExport(encrypted: Boolean) {
+        runCatching { exportLauncher.launch("sift-backup-" + stamp() + if (encrypted) ".siftbak" else ".xml") }
+            .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    if (askBackupKind) AlertDialog(
+        onDismissRequest = { askBackupKind = false },
+        title = { Text("Back up messages") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(onClick = { askBackupKind = false; launchExport(false) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Standard (.xml)", fontWeight = FontWeight.SemiBold)
+                        Text("Opens in Sift and other SMS backup apps. Anyone with the file can read it.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Surface(onClick = { askBackupKind = false; askNewPassword = true }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text("Encrypted (.siftbak) · recommended", fontWeight = FontWeight.SemiBold)
+                        Text("Locked with a password you choose (AES-256). Only Sift SMS can restore it.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        },
+        confirmButton = {}, dismissButton = { TextButton(onClick = { askBackupKind = false }) { Text("Cancel") } },
+    )
+    if (askNewPassword) PasswordDialog(
+        title = "Set a backup password", confirm = true,
+        note = "You'll need this password to restore. It can't be recovered if you forget it.",
+        onDismiss = { askNewPassword = false },
+        onOk = { pw -> askNewPassword = false; backupPassword = pw; launchExport(true) },
+    )
+    restoreUri?.let { u ->
+        PasswordDialog(
+            title = "Enter backup password", confirm = false, note = "This backup is password-protected.",
+            onDismiss = { restoreUri = null },
+            onOk = { pw -> restoreUri = null; vm.importBackup(u, pw) },
+        )
+    }
 
     var tab by rememberSaveable { mutableStateOf(0) }
     LargeScaffold("Settings", onBack) { padding ->
@@ -501,17 +579,20 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             item { SectionHeader("Backup & restore") }
             item { BackupNotice() }
             item {
-                FlatRow(Icons.Outlined.CloudUpload, "Back up messages", "Save all SMS & MMS to a file on this phone", onClick = {
-                    runCatching { exportLauncher.launch("sift-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date()) + ".xml") }
-                        .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
-                })
+                FlatRow(Icons.Outlined.CloudUpload, "Back up messages", "Standard or password-protected, saved on this phone", onClick = { askBackupKind = true })
             }
             item {
-                FlatRow(Icons.Outlined.CloudDownload, "Restore from file", "Sift or “SMS Backup & Restore” files; duplicates are skipped",
+                FlatRow(Icons.Outlined.CloudDownload, "Restore from file", "Sift (incl. encrypted) or “SMS Backup & Restore” files; duplicates are skipped",
                     onClick = {
                         runCatching { importLauncher.launch(arrayOf("text/xml", "application/xml", "*/*")) }
                             .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
                     })
+            }
+            item {
+                FlatRow(Icons.Outlined.TableChart, "Export messages as CSV", "Read-only copy for Excel or Sheets (can't be restored)", onClick = {
+                    runCatching { csvLauncher.launch("sift-messages-" + stamp() + ".csv") }
+                        .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
+                })
             }
             if (backup.running || backup.result != null) item {
                 Column(Modifier.padding(start = 72.dp, end = 22.dp, top = 10.dp, bottom = 6.dp)) {

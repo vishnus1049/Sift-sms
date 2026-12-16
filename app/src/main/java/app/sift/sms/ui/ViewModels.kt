@@ -187,15 +187,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _backup = MutableStateFlow(BackupState())
     val backup: StateFlow<BackupState> = _backup.asStateFlow()
 
-    fun exportBackup(target: Uri) = runBackup("Backing up") { b ->
-        val r = b.export(target) { p -> _backup.value = _backup.value.copy(done = p.done, total = p.total) }
-        "Backed up ${r.sms} SMS and ${r.mms} MMS"
+    fun exportBackup(target: Uri, password: CharArray? = null) = runBackup(if (password != null) "Backing up (encrypted)" else "Backing up") { b ->
+        val r = b.export(target, password) { p -> _backup.value = _backup.value.copy(done = p.done, total = p.total) }
+        password?.fill(' ')
+        "Backed up ${r.sms} SMS and ${r.mms} MMS" + if (password != null) " · password-protected" else ""
     }
 
-    fun importBackup(source: Uri) = runBackup("Restoring") { b ->
-        val r = b.import(source) { p -> _backup.value = _backup.value.copy(done = p.done, total = p.total) }
+    /** Asks the screen for a password when the chosen file is an encrypted backup. */
+    fun checkEncrypted(source: Uri, onResult: (Boolean) -> Unit) = viewModelScope.launch {
+        onResult(runCatching { app.sift.sms.data.Backup(getApplication()).isEncrypted(source) }.getOrDefault(false))
+    }
+
+    fun importBackup(source: Uri, password: CharArray? = null) = runBackup("Restoring") { b ->
+        val r = try {
+            b.import(source, password) { p -> _backup.value = _backup.value.copy(done = p.done, total = p.total) }
+        } catch (e: app.sift.sms.data.Backup.WrongPassword) {
+            return@runBackup "Wrong password. Nothing was restored."
+        } finally { password?.fill(' ') }
         refresh()
         "Restored ${r.sms} SMS and ${r.mms} MMS" + if (r.skipped > 0) " · ${r.skipped} already here, skipped" else ""
+    }
+
+    fun exportCsv(target: Uri) = runBackup("Exporting") { b ->
+        val n = b.exportCsv(target, { repo.contactName(it) }) { p -> _backup.value = _backup.value.copy(done = p.done, total = p.total) }
+        "Exported $n messages to CSV"
     }
 
     private fun runBackup(label: String, block: suspend (app.sift.sms.data.Backup) -> String) {

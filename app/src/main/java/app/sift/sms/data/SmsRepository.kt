@@ -81,7 +81,12 @@ data class OtpItem(
 
 data class SimInfo(val subId: Int, val slot: Int, val carrier: String) {
     /** "SIM 1 · Airtel" */
-    val label: String get() = "SIM ${slot + 1} · $carrier"
+    /** "SIM 1 · Jio"; just "SIM 1" when the phone reports no real carrier name (e.g. "SIM1"). */
+    val label: String get() {
+        val c = carrier.trim()
+        val generic = c.isEmpty() || c.replace(" ", "").lowercase().matches(Regex("(sim|slot|card)\\d*"))
+        return if (generic) "SIM ${slot + 1}" else "SIM ${slot + 1} · $c"
+    }
 }
 
 data class MoneySummary(val spent: Double, val received: Double, val count: Int)

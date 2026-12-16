@@ -2,6 +2,8 @@
 
 package app.sift.sms.ui.conversation
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.offset
@@ -303,7 +305,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
             focusId = null
             listState.scrollToItem(idx, scrollOffset = -220)
             flashId = id
-            kotlinx.coroutines.delay(2200)
+            kotlinx.coroutines.delay(3300)
             flashId = null
         }
         // Keep the newest message in view: after sending, when one arrives while you're at the bottom,
@@ -334,15 +336,11 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                 val day = dayOf(m.date)
                 val joinOlder = older != null && older.incoming == m.incoming && dayOf(older.date) == day && m.date - older.date < 5 * 60_000
                 val joinNewer = newer != null && newer.incoming == m.incoming && dayOf(newer.date) == day && newer.date - m.date < 5 * 60_000
-                val flash by animateColorAsState(
-                    if (flashId == m.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent,
-                    animationSpec = tween(500), label = "flash",
-                )
-                Column(Modifier.clip(RoundedCornerShape(26.dp)).background(flash)) {
+                Column {
                     if (older == null || dayOf(older.date) != day) DaySeparator(m.date)
                     Bubble(
                         m, joinOlder, joinNewer, isStarred = m.id in starred, vm = vm, onRetry = { vm.retry(m, subId) },
-                        isSelected = m.id in selected, selecting = selecting,
+                        isSelected = m.id in selected, selecting = selecting, flash = flashId == m.id,
                         onToggle = { selected = if (m.id in selected) selected - m.id else selected + m.id },
                     )
                 }
@@ -531,7 +529,7 @@ private fun Composer(
 @Composable
 private fun Bubble(
     m: Message, joinOlder: Boolean, joinNewer: Boolean, isStarred: Boolean, vm: ThreadViewModel, onRetry: () -> Unit,
-    isSelected: Boolean, selecting: Boolean, onToggle: () -> Unit,
+    isSelected: Boolean, selecting: Boolean, onToggle: () -> Unit, flash: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -552,7 +550,21 @@ private fun Bubble(
         horizontalAlignment = if (m.incoming) Alignment.Start else Alignment.End,
     ) {
         Box {
-            Surface(shape = shape, color = bg, modifier = Modifier.widthIn(max = 310.dp)) {
+            // "Jump to this message": outline around the bubble that pulses twice, then fades.
+            val pulse = remember { Animatable(0f) }
+            LaunchedEffect(flash) {
+                if (!flash) { pulse.animateTo(0f, tween(300)); return@LaunchedEffect }
+                repeat(2) { pulse.animateTo(1f, tween(260)); pulse.animateTo(0.35f, tween(260)) }
+                pulse.animateTo(1f, tween(200))
+                kotlinx.coroutines.delay(700)
+                pulse.animateTo(0f, tween(900))
+            }
+            Surface(
+                shape = shape, color = bg,
+                border = if (pulse.value > 0.01f) BorderStroke(2.5.dp, scheme.primary.copy(alpha = pulse.value)) else null,
+                shadowElevation = (pulse.value * 6).dp,
+                modifier = Modifier.widthIn(max = 310.dp),
+            ) {
                 Column(
                     Modifier
                         .combinedClickable(

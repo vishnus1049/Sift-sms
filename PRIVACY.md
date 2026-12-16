@@ -26,7 +26,7 @@ Sift has **no internet permission**, so it cannot send any data off your phone. 
 Tapping a link in a message (for example TRACK on a delivery update) opens it in your browser. That website's own privacy policy applies.
 
 ## Backups
-"Back up to a file" saves an XML file on your phone, SD card or USB drive. Sift SMS does not upload it anywhere. Messages in the Bin are not included.
+"Back up to a file" saves an XML file on your phone, SD card or USB drive. Sift SMS does not upload it anywhere. You can lock the backup with a password (AES-256 encryption); the password never leaves your phone and can't be recovered. "Export as CSV" saves a readable copy for spreadsheets. Messages in the Bin are not included.
 
 ## Children
 Sift is not directed at children under 13.
