@@ -285,10 +285,10 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
         composable("home") {
             InboxScreen(
                 vm = mainVm, openThread = open, newMessage = { nav.navigate("new?body=") },
-                openSearch = { nav.navigate("search") }, openSettings = { nav.navigate("settings") },
-                openSpam = { nav.navigate("spam") },
-                openArchived = { nav.navigate("archived") },
-                openBin = { nav.navigate("bin") },
+                openSearch = { nav.navigate("search") { launchSingleTop = true } }, openSettings = { nav.navigate("settings") { launchSingleTop = true } },
+                openSpam = { nav.navigate("spam") { launchSingleTop = true } },
+                openArchived = { nav.navigate("archived") { launchSingleTop = true } },
+                openBin = { nav.navigate("bin") { launchSingleTop = true } },
                 openAccount = { key -> nav.navigate("account/${Uri.encode(key)}") },
             )
         }
@@ -301,29 +301,29 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
         ) { entry ->
             val threadId = entry.arguments?.getLong("threadId") ?: return@composable
             val vm: ThreadViewModel = viewModel(key = "thread-$threadId") { ThreadViewModel(app, threadId) }
-            ConversationScreen(vm, entry.arguments?.getString("draft"), onBack = { nav.popBackStack() })
+            ConversationScreen(vm, entry.arguments?.getString("draft"), onBack = { nav.safePop(entry) })
         }
         composable(
             "new?body={body}",
             arguments = listOf(navArgument("body") { type = NavType.StringType; nullable = true; defaultValue = null }),
         ) { entry ->
             val body = entry.arguments?.getString("body").orEmpty()
-            NewMessageScreen(onBack = { nav.popBackStack() }, openThread = { id ->
+            NewMessageScreen(onBack = { nav.safePop(entry) }, openThread = { id ->
                 nav.navigate("thread/$id?draft=${Uri.encode(body)}") { popUpTo("home") }
             })
         }
-        composable("search") { SearchScreen(onBack = { nav.popBackStack() }, openThread = open) }
-        composable("settings") { SettingsScreen(mainVm, onBack = { nav.popBackStack() }, openRules = { nav.navigate("rules") }) }
+        composable("search") { SearchScreen(onBack = { nav.safePop(it) }, openThread = open) }
+        composable("settings") { SettingsScreen(mainVm, onBack = { nav.safePop(it) }, openRules = { nav.navigate("rules") }) }
         composable(
             "account/{key}", arguments = listOf(navArgument("key") { type = NavType.StringType }),
         ) { entry ->
-            AccountScreen(mainVm, Uri.decode(entry.arguments?.getString("key").orEmpty()), onBack = { nav.popBackStack() }, openThread = open)
+            AccountScreen(mainVm, Uri.decode(entry.arguments?.getString("key").orEmpty()), onBack = { nav.safePop(entry) }, openThread = open)
         }
-        composable("bin") { BinScreen(mainVm, onBack = { nav.popBackStack() }) }
-        composable("archived") { ArchivedScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
-        composable("rules") { MessageRulesScreen(mainVm, onBack = { nav.popBackStack() }) }
-        composable("spam") { SpamScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
-        composable("upcoming") { UpcomingScreen(mainVm, onBack = { nav.popBackStack() }, openThread = open) }
+        composable("bin") { BinScreen(mainVm, onBack = { nav.safePop(it) }) }
+        composable("archived") { ArchivedScreen(mainVm, onBack = { nav.safePop(it) }, openThread = open) }
+        composable("rules") { MessageRulesScreen(mainVm, onBack = { nav.safePop(it) }) }
+        composable("spam") { SpamScreen(mainVm, onBack = { nav.safePop(it) }, openThread = open) }
+        composable("upcoming") { UpcomingScreen(mainVm, onBack = { nav.safePop(it) }, openThread = open) }
     }
 }
 
@@ -393,4 +393,15 @@ private fun CrashDialog() {
             androidx.compose.material3.TextButton(onClick = { app.sift.sms.CrashLog.clear(ctx); report = null }) { Text("Dismiss") }
         },
     )
+}
+
+/**
+ * Back from a screen only while that screen is fully shown, and never past the home screen.
+ * A second tap during the exit animation (e.g. on the spot where the back arrow was) used to pop
+ * "home" too and leave a blank screen.
+ */
+private fun androidx.navigation.NavController.safePop(entry: androidx.navigation.NavBackStackEntry) {
+    if (entry.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && previousBackStackEntry != null) {
+        popBackStack()
+    }
 }
