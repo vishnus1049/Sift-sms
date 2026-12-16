@@ -11,7 +11,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -76,6 +75,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -346,6 +346,7 @@ private fun MessagesPage(
     val otps by vm.otps.collectAsStateWithLifecycle()
     val starred by vm.starred.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
+    val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     val pager = rememberPagerState { MsgTab.entries.size }
     val scope = rememberCoroutineScope()
@@ -404,7 +405,6 @@ private fun MessagesPage(
                 DropdownMenuItem(text = { Text("Mark all as read") }, leadingIcon = { Icon(Icons.Outlined.DoneAll, null) }, onClick = {
                     close(); vm.markAllRead(listFor(MsgTab.entries[pager.currentPage]).filter { it.unread > 0 }.map { it.threadId })
                 })
-                DropdownMenuItem(text = { Text("Refresh messages") }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { close(); vm.refresh() })
                 DropdownMenuItem(text = { Text("Archived") }, leadingIcon = { Icon(Icons.Outlined.Archive, null) }, onClick = { close(); openArchived() })
                 DropdownMenuItem(text = { Text("Bin") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { close(); openBin() })
             }
@@ -441,7 +441,9 @@ private fun MessagesPage(
         }
         if (loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        } else HorizontalPager(
+        } else PullToRefreshBox(
+            isRefreshing = refreshing, onRefresh = { vm.pullRefresh() }, modifier = Modifier.fillMaxSize(),
+        ) { HorizontalPager(
             pager, userScrollEnabled = prefs.swipeMode == "TABS" && selected.isEmpty() && otpSelected.isEmpty(),
             modifier = Modifier.fillMaxSize(), key = { it },
         ) { page ->
@@ -463,7 +465,7 @@ private fun MessagesPage(
                     header = if (MsgTab.entries[page] == MsgTab.TRANSACTIONS) ({ CardBillsHeader(vm, openThread) }) else null,
                 )
             }
-        }
+        } }
     }
 
     if (otpDeleteIds.isNotEmpty()) AlertDialog(

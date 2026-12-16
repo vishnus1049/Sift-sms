@@ -266,6 +266,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    /** Pull-to-refresh: reload from the SMS store; the spinner stays until the new list is in (at least ~0.5 s). */
+    fun pullRefresh() {
+        if (_refreshing.value) return
+        _refreshing.value = true
+        val started = System.currentTimeMillis()
+        refresh()
+        viewModelScope.launch {
+            try {
+                while (true) { val j = job; j?.join(); if (job === j) break } // a newer refresh may replace this one
+                delay((500 - (System.currentTimeMillis() - started)).coerceAtLeast(0))
+            } finally { _refreshing.value = false }
+        }
+    }
+
     fun markRead(threadId: Long) = viewModelScope.launch { repo.markRead(threadId); Notifier.cancel(getApplication(), threadId) }
 
     fun markAllRead(threadIds: List<Long>) = viewModelScope.launch { repo.markAllRead(threadIds); refresh() }
