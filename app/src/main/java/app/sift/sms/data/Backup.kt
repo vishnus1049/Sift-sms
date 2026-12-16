@@ -204,7 +204,15 @@ class Backup(private val context: Context) {
                                 put(Telephony.Sms.SEEN, 1)
                                 a["status"]?.toIntOrNull()?.let { put(Telephony.Sms.STATUS, it) }
                             }
-                            if (runCatching { cr.insert(Telephony.Sms.CONTENT_URI, v) }.getOrNull() != null) sms++ else skipped++
+                            val u = runCatching { cr.insert(Telephony.Sms.CONTENT_URI, v) }.getOrNull()
+                            if (u != null) {
+                                sms++
+                                // Some phones (e.g. Vivo) replace the date with "now" on insert: restore it.
+                                val stored = cr.query(u, arrayOf(Telephony.Sms.DATE), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+                                if (stored != null && stored != date) runCatching {
+                                    cr.update(u, ContentValues().apply { put(Telephony.Sms.DATE, date) }, null, null)
+                                }
+                            } else skipped++
                         }
                         if ((sms + mms + skipped) % 200 == 0) onProgress(Progress(sms + mms + skipped, total))
                     }

@@ -828,6 +828,17 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             val uri = runCatching { cr.insert(Telephony.Sms.CONTENT_URI, v) }.getOrNull() ?: continue
             restored++
             val newId = ContentUris.parseId(uri)
+            // Some phones (e.g. Vivo) stamp restored messages with the current time: put the original back.
+            val stored = cr.query(uri, arrayOf(Telephony.Sms.DATE), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getLong(0) else null }
+            if (stored != null && stored != m.date) {
+                runCatching {
+                    cr.update(uri, ContentValues().apply {
+                        put(Telephony.Sms.DATE, m.date)
+                        put(Telephony.Sms.DATE_SENT, m.dateSent)
+                    }, null, null)
+                }
+            }
             val threadId = cr.query(uri, arrayOf(Telephony.Sms.THREAD_ID), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: m.threadId
             db.meta().moveReminder(m.origId, newId, threadId)
