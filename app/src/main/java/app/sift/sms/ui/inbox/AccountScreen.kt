@@ -1,5 +1,6 @@
 package app.sift.sms.ui.inbox
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -173,17 +174,18 @@ private fun AccountTxnRow(t: Txn, dayFmt: SimpleDateFormat, onClick: () -> Unit)
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(dayFmt.format(Date(t.date)), Modifier.width(64.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Box(Modifier.size(8.dp).background(if (t.debit) Debit else Credit, CircleShape))
+            val tint = if (t.cardPay) Color(0xFF1E88E5) else if (t.debit) Debit else Credit
+            Box(Modifier.size(8.dp).background(tint, CircleShape))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    t.merchant ?: if (t.debit) "Debit" else "Credit", fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    if (t.cardPay) "Card bill payment" else t.merchant ?: t.mode?.let { "$it ${if (t.debit) "payment" else "received"}" } ?: if (t.debit) "Debit" else "Credit", fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 val sub = listOfNotNull(t.mode, t.category.takeIf { t.debit && it != app.sift.sms.classify.Categories.OTHER }).joinToString(" · ")
                 if (sub.isNotEmpty()) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                (if (t.debit) "− " else "+ ") + t.label, color = if (t.debit) Debit else Credit,
+                (if (t.cardPay) "" else if (t.debit) "− " else "+ ") + t.label, color = tint,
                 fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
             )
         }

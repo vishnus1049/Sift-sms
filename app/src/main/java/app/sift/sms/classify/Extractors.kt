@@ -189,6 +189,8 @@ object Extractors {
         val merchant: String?,
         /** ISO code; "INR" for rupee amounts. Foreign-card spends keep their own currency (no internet → no conversion). */
         val currency: String = "INR",
+        /** "Payment received on your credit card": a card bill payment, not income. */
+        val cardPay: Boolean = false,
     ) {
         val isInr: Boolean get() = currency == "INR"
     }
@@ -301,7 +303,8 @@ object Extractors {
         val merchant = MERCHANT_RX.asSequence().mapNotNull { rx ->
             rx.find(text)?.groupValues?.get(1)?.trim()?.trimEnd('.', ',')
         }.firstOrNull { it.length >= 2 && !MERCHANT_STOP.containsMatchIn(it) && it.any(Char::isLetter) }
-        return TxnInfo(amount, debit, tail, isCard, balance, isLimit, merchant, currency)
+        val cardPay = !debit && cardPayment(text) != null
+        return TxnInfo(amount, debit, tail, isCard || cardPay, balance, isLimit, merchant, currency, cardPay)
     }
 
     /** Balance-only messages ("Avl Bal in A/c XX4417 is INR 52,310.77"). */

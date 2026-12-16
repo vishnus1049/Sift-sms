@@ -1,5 +1,6 @@
 package app.sift.sms.ui
 
+import kotlinx.coroutines.flow.flowOn
 import app.sift.sms.data.NewChatAddress
 import app.sift.sms.data.InboxCache
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +65,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = s.db.meta()
 
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
-    val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
+    /** Inbox list plus drafts: chats with a draft move up to the draft's time; draft-only new chats are added. */
+    val conversations: StateFlow<List<Conversation>> =
+        kotlinx.coroutines.flow.combine(_conversations, ChatState.draftMeta) { list, meta -> withDrafts(list, meta) }
+            .flowOn(Dispatchers.IO)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private fun withDrafts(list: List<Conversation>, meta: Map<Long, app.sift.sms.data.DraftMeta>): List<Conversation> {
+        if (meta.isEmpty()) return list
+        val known = HashSet<Long>(list.size)
+        val merged = list.map { c ->
+            known += c.threadId
+            val m = meta[c.threadId]
+            if (m != null && m.time > c.date) c.copy(date = m.time) else c
+        }
+        val extra = meta.filter { (id, m) -> id !in known && m.address.isNotBlank() }.map { (id, m) ->
+            val sender = MessageClassifier.parseSender(m.address)
+            Conversation(
+                threadId = id, address = m.address, name = repo.contactName(m.address), snippet = "",
+                date = m.time, unread = 0, tab = MessageClassifier.Tab.PERSONAL, sender = sender,
+                result = MessageClassifier.classify(sender, ""), blocked = false, pinned = false, archived = false,
+                scam = null, photo = repo.contactPhoto(m.address),
+            )
+        }
+        return merged + extra
+    }
     private val _otps = MutableStateFlow<List<OtpItem>>(emptyList())
     val otps: StateFlow<List<OtpItem>> = _otps.asStateFlow()
     private val _summary = MutableStateFlow<MoneySummary?>(null)
@@ -379,7 +404,7 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
 
     init {
         viewModelScope.launch {
-            val a = repo.addressOf(threadId) ?: NewChatAddress.get(threadId).orEmpty()
+            val a = repo.addressOf(threadId) ?: NewChatAddress.get(threadId) ?: ChatState.draftAddress(threadId).orEmpty()
             _address.value = a
             val sender = MessageClassifier.parseSender(a)
             _title.value = sender.header ?: repo.contactName(a) ?: a
@@ -437,7 +462,7 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
     val muted = ChatState.muted
     fun setMuted(on: Boolean) = ChatState.setMuted(threadId, on)
     val savedDraft: String get() = ChatState.draft(threadId)
-    fun saveDraft(text: String) = ChatState.setDraft(threadId, text)
+    fun saveDraft(text: String) = ChatState.setDraft(threadId, text, _address.value)
 
     val scheduled = dao.scheduledFor(threadId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     fun schedule(text: String, at: Long, subId: Int?) = viewModelScope.launch {

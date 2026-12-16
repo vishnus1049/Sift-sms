@@ -119,10 +119,19 @@ data class Txn(
     val mode: String? = null,
     val category: String = Categories.OTHER,
     val currency: String = "INR",
+    /** Credit-card bill payment received by the card: shown in blue, never income. */
+    val cardPay: Boolean = false,
 ) {
-    /** Only rupee amounts go into totals; foreign spends are listed in their own currency. */
-    val isInr: Boolean get() = currency == "INR"
+    /** Counts in ₹ totals: rupee amounts only, and never card bill payments. */
+    val isInr: Boolean get() = currency == "INR" && !cardPay
     val label: String get() = Extractors.formatAmount(amount, currency)
+    /** Row title: payee if known, else "HDFC Bank · UPI"; card payments say so. */
+    val title: String get() = when {
+        cardPay -> "Card payment · ${bank.removeSuffix(" Bank")}" + (tail?.let { " ••$it" } ?: "")
+        merchant != null -> merchant
+        mode != null -> "$bank · $mode"
+        else -> bank
+    }
 }
 
 @Immutable
@@ -138,7 +147,13 @@ data class CardBill(
     val paid: Boolean,
     /** True when a "payment received" SMS was found; false when marked by hand. */
     val paidFromSms: Boolean,
-)
+    /** Sum of card payments seen after this statement (may be partial). */
+    val paidAmount: Double = 0.0,
+) {
+    /** What's still owed after partial payments, or null if unknown / fully paid. */
+    val left: Double? get() = totalDue?.let { (it - paidAmount).takeIf { r -> r > 0.5 && !paid } }
+    val minPaid: Boolean get() = paidAmount > 0 && minDue != null && paidAmount + 0.5 >= minDue
+}
 
 /** A recurring payment seen as an autopay/e-mandate notice or a subscription debit. */
 @Immutable
@@ -167,7 +182,7 @@ data class FinanceOverview(
 private val OTP_HINT = Regex("""(?<!\d)\d{4,8}(?!\d)""")
 
 /** Rule version of the message index; bump when classifier/extractor rules change. */
-private const val INDEX_RULES = 1
+private const val INDEX_RULES = 2
 private const val INDEX_DAYS = 400L
 
 /** Words that make a business SMS worth a look on the Finance screen. */
@@ -175,6 +190,8 @@ private val FIN_HINT = Regex(
     """card|mandate|autopay|auto-?debit|statement|a/?c|acct|account|\bbal|debit|credit|payment|paid|due|emi|upi|neft|imps|rs\.?|inr|₹""",
     RegexOption.IGNORE_CASE,
 )
+
+private data class CardPaymentSeen(val bank: String, val tail: String?, val date: Long, val amount: Double?)
 
 private class FinRow(val id: Long, val threadId: Long, val address: String, val body: String, val date: Long)
 
@@ -468,6 +485,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
             )
         val isOtp = cat == MessageClassifier.Category.OTP && r.otp != null
         val money = r.money?.takeIf { business && cat == MessageClassifier.Category.TRANSACTION }
+            ?.takeIf { Extractors.transaction(body)?.cardPay != true }
         return MsgIndex(
             smsId = id, threadId = threadId, date = date, address = address, category = cat.name,
             otp = if (isOtp) r.otp else null, otpBody = if (isOtp) body else null, fin = fin,
@@ -523,7 +541,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         val accounts = LinkedHashMap<String, Account>()
         val txns = ArrayList<Txn>()
         val statements = LinkedHashMap<String, CardBill>() // newest statement per card
-        val cardPayments = ArrayList<Triple<String, String?, Long>>()
+        val cardPayments = ArrayList<CardPaymentSeen>()
         val mandates = ArrayList<Subscription>()
         val since60 = System.currentTimeMillis() - 60 * 86_400_000L
         var spent = 0.0
@@ -554,7 +572,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 val threadId = c.getLong(1)
                 val bank = sender.header?.let { Extractors.prettyHeader(it) } ?: address
                 if (category != MessageClassifier.Category.OTP && category != MessageClassifier.Category.PROMOTION) {
-                    Extractors.cardPayment(body)?.let { (tail, _) -> cardPayments += Triple(bank, tail, date) }
+                    Extractors.cardPayment(body)?.let { (tail, amt) -> cardPayments += CardPaymentSeen(bank, tail, date, amt) }
                     if (date > since60) Extractors.cardStatement(body)?.let { st ->
                         val key = "$bank|${st.tail ?: "-"}"
                         if (key !in statements) statements[key] = CardBill(
@@ -586,10 +604,10 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                     tail = t.accountTail; isCard = t.isCard; balance = t.balance; isLimit = t.balanceIsLimit
                     val mode = Extractors.paymentMode(body)
                     val cat = Categories.of(t.merchant, body, mode, t.debit)
-                    txns += Txn(c.getLong(0), threadId, date, bank, tail, isCard, t.amount, t.debit, t.merchant, mode, cat, t.currency)
+                    txns += Txn(c.getLong(0), threadId, date, bank, tail, isCard, t.amount, t.debit, t.merchant, mode, cat, t.currency, t.cardPay)
                     val isSpend = Categories.countsAsSpending(cat)
                     when {
-                        !t.isInr -> {}
+                        !t.isInr || t.cardPay -> {}
                         date >= thisMonth && t.debit && !isSpend -> {}
                         date >= lastMonth && date < thisMonth && t.debit && !isSpend -> {}
                         date >= thisMonth && t.debit -> spent += t.amount
@@ -616,8 +634,13 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         val markedPaid = context.getSharedPreferences("sift_state", Context.MODE_PRIVATE)
             .getStringSet("paidStatements", emptySet()).orEmpty()
         val cards = statements.values.map { st ->
-            val auto = cardPayments.any { (b, t, d) -> b == st.bank && d > st.statementAt && (t == null || st.tail == null || t == st.tail) }
-            st.copy(paid = auto || st.smsId.toString() in markedPaid, paidFromSms = auto)
+            // Add up every payment to this card (same bank + last 4 digits) since the statement.
+            val pays = cardPayments.filter { p -> p.bank == st.bank && p.date > st.statementAt && (p.tail == null || st.tail == null || p.tail == st.tail) }
+            val sum = pays.sumOf { it.amount ?: 0.0 }
+            val full = pays.isNotEmpty() && (
+                st.totalDue == null || sum + 0.5 >= st.totalDue || pays.any { it.amount == null }
+                )
+            st.copy(paid = full || st.smsId.toString() in markedPaid, paidFromSms = full, paidAmount = sum)
         }.sortedWith(compareBy<CardBill> { it.paid }.thenBy { it.dueEpochDay ?: Long.MAX_VALUE })
         // Credit cards known only from statements still get a row.
         cards.forEach { st ->

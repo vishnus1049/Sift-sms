@@ -156,11 +156,12 @@ object Notifier {
                 // Samsung / Android 12+ drop colour spans in the standard title, so draw it ourselves.
                 // Refund "initiated" / "will be credited": blue, no + sign — it's information, not money received yet.
                 val pending = result.money?.direction == app.sift.sms.classify.MessageClassifier.Direction.PENDING
-                val color = when { pending -> 0xFF1E88E5.toInt(); t.debit -> 0xFFE5533D.toInt(); else -> 0xFF2E9E5B.toInt() }
+                val cardPay = t.cardPay
+                val color = when { pending || cardPay -> 0xFF1E88E5.toInt(); t.debit -> 0xFFE5533D.toInt(); else -> 0xFF2E9E5B.toInt() }
                 val shortBank = bank.removeSuffix(" Bank")
                 val acct = shortBank + (t.accountTail?.let { " XX$it" } ?: "")
                 val who = t.merchant ?: (bank + (t.accountTail?.let { if (t.isCard) " Card XX$it" else " A/c XX$it" } ?: ""))
-                val amountText = (if (pending) "" else if (t.debit) "- " else "+ ") + Extractors.formatAmount(t.amount, t.currency).replace("₹", "₹ ")
+                val amountText = (if (cardPay) "✓ " else if (pending) "" else if (t.debit) "- " else "+ ") + Extractors.formatAmount(t.amount, t.currency).replace("₹", "₹ ")
                 val sub = (if (t.debit) "From " else "To ") + acct +
                     (mode?.let { " · $it" } ?: "") +
                     (t.balance?.let { if (t.balanceIsLimit) " · Limit ${inr(it)}" else " · Bal ${inr(it)}" } ?: "")
@@ -170,13 +171,18 @@ object Notifier {
                     setTextViewText(
                         R.id.tx_title,
                         when {
+                            cardPay -> "paid · $shortBank Credit Card" + (t.accountTail?.let { " XX$it" } ?: "")
                             pending -> if (RX_NOTIFIER_0.containsMatchIn(body)) "Refund initiated" else "Credit in process"
                             t.debit || t.merchant != null -> who
                             else -> "$who 🎉"
                         },
                     )
                     if (pending) setTextViewText(R.id.tx_sub, "From ${Extractors.prettyHeader(title)} · not credited yet")
-                    setTextViewText(R.id.tx_sub, sub)
+                    setTextViewText(
+                        R.id.tx_sub,
+                        if (cardPay) "Card bill payment" + (if (RX_BBPS.containsMatchIn(body)) " · via BBPS" else mode?.let { " · via $it" } ?: "")
+                        else sub,
+                    )
                     if (expanded) {
                         setTextViewText(R.id.tx_body, body)
                         setViewVisibility(R.id.tx_body, android.view.View.VISIBLE)
@@ -473,3 +479,4 @@ object Notifier {
 
 // Compiled once (were rebuilt on every call).
 private val RX_NOTIFIER_0 = Regex("refund", RegexOption.IGNORE_CASE)
+private val RX_BBPS = Regex("""bharat\s*bill|\bbbps\b""", RegexOption.IGNORE_CASE)

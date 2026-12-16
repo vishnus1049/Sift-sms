@@ -2,6 +2,7 @@
 
 package app.sift.sms.ui.inbox
 
+import app.sift.sms.data.CardBill
 import androidx.compose.ui.draw.scale
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.filled.Autorenew
@@ -590,6 +591,7 @@ private fun CardBillsHeader(vm: MainViewModel, openThread: (Long) -> Unit) {
                             Text("Bill amount", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(card.totalDue?.let { rupees(it) } ?: "—", style = MaterialTheme.typography.titleLarge)
                             card.minDue?.let { Text("Minimum ${rupees(it)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            billProgress(card)?.let { Text(it, fontSize = 12.sp, color = CardPayBlue, fontWeight = FontWeight.Medium) }
                         }
                         OutlinedButton(onClick = { vm.setStatementPaid(card.smsId, true) }, shape = CircleShape) { Text("Mark paid") }
                     }
@@ -1255,11 +1257,12 @@ private fun FinanceTxnTab(
 ) {
     val q = query.trim()
     val txns = remember(f, filter, catFilter, q) {
-        (when (filter) { 1 -> f.txns.filter { it.debit }; 2 -> f.txns.filter { !it.debit }; else -> f.txns })
+        (when (filter) { 1 -> f.txns.filter { it.debit }; 2 -> f.txns.filter { !it.debit && !it.cardPay }; else -> f.txns })
             .let { l -> catFilter?.let { c -> l.filter { it.category == c } } ?: l }
             .let { l ->
                 if (q.isEmpty()) l else l.filter { t ->
-                    (t.merchant ?: "").contains(q, true) || t.bank.contains(q, true) || t.category.contains(q, true) ||
+                    t.title.contains(q, true) || t.bank.contains(q, true) || t.category.contains(q, true) ||
+                        (t.mode ?: "").contains(q, true) || (t.cardPay && "card payment".contains(q.lowercase())) ||
                         t.amount.toLong().toString().startsWith(q.filter(Char::isDigit).ifEmpty { "\u0000" })
                 }
             }
@@ -1386,6 +1389,7 @@ private fun CardBillRow(card: app.sift.sms.data.CardBill, onOpen: () -> Unit, on
             } ?: if (card.paid) "Paid" else "Due date not in SMS"
             Text(due, fontSize = 13.sp, color = statusColor, fontWeight = if (overdue || soon) FontWeight.SemiBold else FontWeight.Normal)
             card.minDue?.let { Text("Minimum due ${rupees(it)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            billProgress(card)?.let { Text(it, fontSize = 12.sp, color = CardPayBlue, fontWeight = FontWeight.Medium) }
         }
         Column(horizontalAlignment = Alignment.End) {
             card.totalDue?.let { Text(rupees(it), fontWeight = FontWeight.SemiBold, color = if (card.paid) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface) }
@@ -1494,21 +1498,39 @@ private fun AccountCard(a: Account, onClick: () -> Unit) {
     }
 }
 
+private val CardPayBlue = Color(0xFF1E88E5)
+
+/** "Minimum paid · ₹409.71 left" / "Partly paid · ₹2,000 left" for a card bill with part-payments. */
+private fun billProgress(card: CardBill): String? {
+    val left = card.left ?: return null
+    if (card.paidAmount <= 0) return null
+    return (if (card.minPaid) "Minimum paid · " else "Partly paid · ") + "${rupees(left)} left"
+}
+
 @Composable
 private fun TxnRow(t: Txn, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        val tint = if (t.cardPay) CardPayBlue else if (t.debit) Debit else Credit
         Box(
-            Modifier.size(42.dp).background((if (t.debit) Debit else Credit).copy(alpha = 0.14f), CircleShape),
+            Modifier.size(42.dp).background(tint.copy(alpha = 0.14f), CircleShape),
             contentAlignment = Alignment.Center,
-        ) { Icon(if (t.debit) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, null, tint = if (t.debit) Debit else Credit) }
+        ) {
+            Icon(
+                when { t.cardPay -> Icons.Default.Check; t.debit -> Icons.Default.ArrowUpward; else -> Icons.Default.ArrowDownward },
+                null, tint = tint,
+            )
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.merchant ?: t.bank, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Mode first when the title is a payee name: "UPI · HDFC Bank •• 7088 · 2:03 pm".
+            val modePrefix = if (t.merchant != null && t.mode != null && !t.cardPay) "${t.mode} · " else ""
             Text(
-                "${t.bank}${t.tail?.let { " •• $it" } ?: ""} · ${formatTime(t.date)}" + (if (t.debit && t.category != Categories.OTHER) " · ${t.category}" else ""),
+                if (t.cardPay) "Card bill payment · ${formatTime(t.date)}"
+                else modePrefix + "${t.bank}${t.tail?.let { " •• $it" } ?: ""} · ${formatTime(t.date)}" + (if (t.debit && t.category != Categories.OTHER) " · ${t.category}" else ""),
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        Text((if (t.debit) "−" else "+") + t.label, color = if (t.debit) Debit else Credit, fontWeight = FontWeight.SemiBold)
+        Text((if (t.cardPay) "" else if (t.debit) "−" else "+") + t.label, color = tint, fontWeight = FontWeight.SemiBold)
     }
 }
