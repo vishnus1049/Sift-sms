@@ -144,6 +144,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
     val canReply = address.isNotBlank() && vm.sender.type == MessageClassifier.SenderType.PERSONAL
     val chatSender = remember(address) { MessageClassifier.parseSender(address) }
     var renaming by remember { mutableStateOf(false) }
+    var confirmDeleteChat by remember { mutableStateOf(false) }
     // Export chat as PDF: pick what to include, then where to save.
     var pdfScope by remember { mutableStateOf(false) }
     var pdfRange by remember { mutableStateOf<Triple<Long?, Long?, Set<Long>?>?>(null) }
@@ -163,6 +164,24 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
         pdfLauncher.launch("Sift chat - $safe - ${java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ENGLISH).format(java.util.Date())}.pdf")
     }
     if (pdfScope) PdfScopeDialog(onDismiss = { pdfScope = false }) { from, to -> pdfScope = false; startPdf(from, to, null) }
+    if (confirmDeleteChat) AlertDialog(
+        onDismissRequest = { confirmDeleteChat = false },
+        title = { Text("Delete this conversation?") },
+        text = {
+            val hasMoney = messages.any { it.result.money != null }
+            Text(
+                "It'll be moved to Bin and can be restored for 30 days." +
+                    if (hasMoney) "\n\nTransactions in this chat will no longer count in Finance." else "",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { confirmDeleteChat = false; vm.deleteThread(); onBack() }) {
+                Text("Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmDeleteChat = false }) { Text("Cancel") } },
+    )
+
     if (renaming) {
         var text by remember { mutableStateOf(vm.customSenderName() ?: title) }
         AlertDialog(
@@ -290,7 +309,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                                 menu = false; vm.block(); Toast.makeText(ctx, "Blocked", Toast.LENGTH_SHORT).show(); onBack()
                             })
                             DropdownMenuItem(text = { Text("Delete conversation") }, onClick = {
-                                menu = false; vm.deleteThread(); onBack()
+                                menu = false; confirmDeleteChat = true
                             })
                         }
                     }
