@@ -142,7 +142,7 @@ class MainActivity : FragmentActivity() {
                 CrashDialog()
                 Surface(Modifier.fillMaxSize()) {
                     if (isDefault && prefs.appLock && !appUnlocked) AppLockScreen { unlockApp() }
-                    else if (isDefault) SiftNavHost(pendingRoute)
+                    else if (isDefault) { SiftNavHost(pendingRoute); WhatsNewDialog() } // once after an update, after unlock
                     else if (setupDone) PausedScreen(roleStatus, ::requestDefault, ::openDefaultAppsSettings)
                     else Onboarding(roleStatus, ::requestDefault, ::openDefaultAppsSettings)
                 }
