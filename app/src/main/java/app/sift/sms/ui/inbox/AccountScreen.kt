@@ -94,7 +94,7 @@ fun AccountScreen(vm: MainViewModel, key: String, onBack: () -> Unit, openThread
         }
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
-                Surface(
+                Surface(border = app.sift.sms.ui.theme.wireStroke(), 
                     shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {

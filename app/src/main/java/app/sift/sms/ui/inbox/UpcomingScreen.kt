@@ -191,7 +191,7 @@ internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel,
         dismissButton = { TextButton(onClick = { ask = false }) { Text("Close") } },
     )
     GroupedItem(index, count, onClick = { if (r.isCustom || r.threadId <= 0) ask = true else { PendingFocus.set(r.threadId, r.smsId); openThread(r.threadId) } }) {
-        Surface(
+        Surface(border = app.sift.sms.ui.theme.wireStroke(), 
             shape = CircleShape,
             color = if (urgent) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
             modifier = Modifier.size(44.dp),

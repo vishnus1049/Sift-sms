@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
@@ -62,6 +63,16 @@ fun Avatar(label: String, modifier: Modifier = Modifier, size: Int = 44, photo: 
     // Brand colour from an RCS Business sender, else a stable colour from the name.
     val bg = color?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
         ?: avatarColors[(label.hashCode() and 0x7fffffff) % avatarColors.size]
+    val wire = app.sift.sms.ui.theme.LocalWireframe.current
+    if (wire || app.sift.sms.ui.theme.LocalGreyAvatars.current) {
+        val fg = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+        val m = if (wire) modifier.size(size.dp).border(1.3.dp, fg, CircleShape)
+        else modifier.size(size.dp).background(fg.copy(alpha = 0.16f), CircleShape)
+        Box(m, contentAlignment = Alignment.Center) {
+            Text(letter.toString(), color = fg, fontWeight = FontWeight.SemiBold, fontSize = (size / 2.4).sp)
+        }
+        return
+    }
     Box(modifier.size(size.dp).background(bg, CircleShape), contentAlignment = Alignment.Center) {
         Text(letter.toString(), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size / 2.4).sp)
     }

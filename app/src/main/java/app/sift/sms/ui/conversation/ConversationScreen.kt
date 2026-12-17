@@ -465,7 +465,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
 
 @Composable
 private fun ScheduledRow(body: String, at: Long, onSendNow: () -> Unit, onCancel: () -> Unit) {
-    Surface(
+    Surface(border = app.sift.sms.ui.theme.wireStroke(), 
         color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp),
     ) {
@@ -578,7 +578,7 @@ private fun Composer(
             )
         }
         Row(verticalAlignment = Alignment.Bottom) {
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.weight(1f)) {
+            Surface(border = app.sift.sms.ui.theme.wireStroke(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (simLabel != null) {
                         AssistChip(
@@ -647,7 +647,8 @@ private fun Bubble(
             }
             Surface(
                 shape = shape, color = bg,
-                border = if (pulse.value > 0.01f) BorderStroke(2.5.dp, scheme.primary.copy(alpha = pulse.value)) else null,
+                border = if (pulse.value > 0.01f) BorderStroke(2.5.dp, scheme.primary.copy(alpha = pulse.value))
+                    else if (m.incoming) app.sift.sms.ui.theme.wireStroke() else null,
                 shadowElevation = (pulse.value * 6).dp,
                 modifier = Modifier.widthIn(max = 310.dp),
             ) {
@@ -749,7 +750,7 @@ private fun RichCard(m: Message) {
             }
         }
     } ?: return
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.padding(bottom = 8.dp)) {
+    Surface(border = app.sift.sms.ui.theme.wireStroke(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.padding(bottom = 8.dp)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(reminderIcon(card.first), null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
             Spacer(Modifier.width(12.dp))

@@ -274,7 +274,7 @@ private fun BinItemSheet(
             }
             Spacer(Modifier.height(18.dp))
             // Message preview: the last few messages as bubbles.
-            Surface(shape = RoundedCornerShape(22.dp), color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+            Surface(border = app.sift.sms.ui.theme.wireStroke(), shape = RoundedCornerShape(22.dp), color = scheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val preview = e.messages.sortedBy { it.date }.takeLast(3)
                     if (e.messages.size > 3) Text("+ ${e.messages.size - 3} earlier", fontSize = 12.sp, color = scheme.onSurfaceVariant,

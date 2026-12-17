@@ -224,8 +224,9 @@ fun InboxScreen(
         floatingActionButton = {
             if (Section.entries[section] == Section.MESSAGES) FloatingActionButton(
                 onClick = newMessage, shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(64.dp),
+                containerColor = if (app.sift.sms.ui.theme.LocalWireframe.current) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.primary,
+                contentColor = if (app.sift.sms.ui.theme.LocalWireframe.current) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(64.dp).then(app.sift.sms.ui.theme.wireStroke(1.5.dp)?.let { Modifier.border(it, CircleShape) } ?: Modifier),
             ) { Icon(Icons.Default.Edit, "New message") }
         },
     ) { padding ->
@@ -281,7 +282,7 @@ private fun SpamRow(count: Int, onOpen: () -> Unit) {
 @Composable
 private fun OtpStrip(o: OtpItem, more: Int, onMore: () -> Unit, onCopy: () -> Unit, onOpen: () -> Unit) {
     val ctx = LocalContext.current
-    Surface(
+    Surface(border = app.sift.sms.ui.theme.wireStroke(), 
         onClick = onOpen, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
@@ -323,7 +324,8 @@ private fun RemindersPage(vm: MainViewModel, openThread: (Long) -> Unit, openSet
         }
         if (tab == 0) FloatingActionButton(
             onClick = { adding = true }, shape = CircleShape,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(64.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).size(64.dp)
+                .then(app.sift.sms.ui.theme.wireStroke(1.5.dp)?.let { Modifier.border(it, CircleShape) } ?: Modifier),
         ) { Icon(Icons.Default.Add, "Add reminder") }
     }
     if (adding) AddReminderDialog(onAdd = { t, n, d, tm -> vm.addReminder(t, n, d, tm) }, onDismiss = { adding = false })
@@ -610,7 +612,7 @@ private fun CardBillsHeader(vm: MainViewModel, openThread: (Long) -> Unit) {
     Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         due.forEach { card ->
             val days = card.dueEpochDay?.let { it - today }
-            Surface(
+            Surface(border = app.sift.sms.ui.theme.wireStroke(), 
                 onClick = { PendingFocus.set(card.threadId, card.smsId); openThread(card.threadId) },
                 shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
@@ -697,7 +699,7 @@ private fun SelectionBar(
 private fun PillTab(label: String, selected: Boolean, dot: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box {
-        Surface(
+        Surface(border = app.sift.sms.ui.theme.wireStroke(), 
             onClick = onClick,
             shape = CircleShape,
             color = if (selected) scheme.primary else Color.Transparent,
@@ -885,7 +887,10 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
 
 @Composable
 fun ScamChip() {
-    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer) {
+    Surface(
+        shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.errorContainer,
+        border = if (app.sift.sms.ui.theme.LocalWireframe.current) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onErrorContainer) else null,
+    ) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Warning, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
             Spacer(Modifier.width(4.dp))
@@ -942,7 +947,7 @@ private fun OtpHero(o: OtpItem, now: Long, onOpen: () -> Unit, onDelete: () -> U
     val ctx = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val minsLeft = ((10 * 60_000L - (now - o.date)) / 60_000L + 1).coerceIn(1, 10)
-    Surface(
+    Surface(border = app.sift.sms.ui.theme.wireStroke(), 
         onClick = onOpen, shape = RoundedCornerShape(28.dp), color = scheme.primaryContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
@@ -1285,7 +1290,7 @@ private fun FinanceOverviewTab(f: FinanceOverview, openTxn: (Txn) -> Unit, onCat
     val onCard = MaterialTheme.colorScheme.onPrimaryContainer
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item {
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Surface(border = app.sift.sms.ui.theme.wireStroke(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Column(Modifier.padding(22.dp)) {
                     Text("Spent in $month", color = onCard, fontSize = 14.sp)
                     Text(rupees(f.monthSpent), style = MaterialTheme.typography.displaySmall, color = onCard)
@@ -1551,7 +1556,7 @@ private fun AccountRow(a: Account, show: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun AccountCard(a: Account, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.width(210.dp)) {
+    Surface(border = app.sift.sms.ui.theme.wireStroke(), onClick = onClick, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.width(210.dp)) {
         Column(Modifier.padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (a.isCard) Icons.Outlined.CreditCard else Icons.Outlined.AccountBalance, null, tint = MaterialTheme.colorScheme.primary)

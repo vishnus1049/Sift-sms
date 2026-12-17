@@ -75,7 +75,7 @@ private fun PillField(
     value: String, onValue: (String) -> Unit, placeholder: String, onBack: () -> Unit,
     focus: FocusRequester, keyboard: KeyboardOptions = KeyboardOptions.Default, trailing: @Composable () -> Unit = {},
 ) {
-    Surface(
+    Surface(border = app.sift.sms.ui.theme.wireStroke(), 
         shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.statusBarsPadding().padding(12.dp).fillMaxWidth().height(60.dp),
     ) {

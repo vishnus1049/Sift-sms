@@ -152,7 +152,7 @@ private class LocalOnlyOpenDocument : ActivityResultContracts.OpenDocument() {
 
 @Composable
 private fun BackupNotice() {
-    Surface(
+    Surface(border = app.sift.sms.ui.theme.wireStroke(), 
         shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
@@ -403,13 +403,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         title = { Text("Back up messages") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(onClick = { askBackupKind = false; launchExport(false) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Surface(border = app.sift.sms.ui.theme.wireStroke(), onClick = { askBackupKind = false; launchExport(false) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text("Standard (.xml)", fontWeight = FontWeight.SemiBold)
                         Text("Opens in Sift and other SMS backup apps. Anyone with the file can read it.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Surface(onClick = { askBackupKind = false; askNewPassword = true }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Surface(border = app.sift.sms.ui.theme.wireStroke(), onClick = { askBackupKind = false; askNewPassword = true }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text("Encrypted (.siftbak) · recommended", fontWeight = FontWeight.SemiBold)
                         Text("Locked with a password you choose (AES-256). Only Sift SMS can restore it.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

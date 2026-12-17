@@ -49,6 +49,7 @@ private val PALETTES = mapOf(
     "RUBY" to Palette(0xFFB3123A, 0xFFFFFFFF, 0xFFFFD9DF, 0xFF40000F, 0xFFFF8A9F, 0xFF5C0018, 0xFF8A1030, 0xFFFFD9DF, 0xFF5C0A1E, 0xFFB3123A),
     "MAGENTA" to Palette(0xFFA0127A, 0xFFFFFFFF, 0xFFFFD7EE, 0xFF3D0029, 0xFFFF85D0, 0xFF5C0040, 0xFF7E1060, 0xFFFFD7EE, 0xFF5A0E44, 0xFFC2189B),
     "MONO" to Palette(0xFF1A1A1A, 0xFFFFFFFF, 0xFFE6E6E6, 0xFF111111, 0xFFE6E6E6, 0xFF111111, 0xFF333333, 0xFFEEEEEE, 0L, 0L),
+    "BW" to Palette(0xFF1A1A1A, 0xFFFFFFFF, 0xFFE6E6E6, 0xFF111111, 0xFFE6E6E6, 0xFF111111, 0xFF333333, 0xFFEEEEEE, 0L, 0L),
 )
 
 private fun mix(base: Long, tint: Long, amount: Float): Color {
@@ -102,6 +103,35 @@ private fun scheme(name: String, dark: Boolean): ColorScheme {
     }
 }
 
+/** Wireframe theme: outlines instead of filled cards. Read via [LocalWireframe] / [wireStroke]. */
+val LocalWireframe = androidx.compose.runtime.staticCompositionLocalOf { false }
+/** Black & White and Wireframe: grey letter circles instead of coloured ones. */
+val LocalGreyAvatars = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** Border for cards in the Wireframe theme, null otherwise. */
+@Composable
+fun wireStroke(width: androidx.compose.ui.unit.Dp = 1.dp): androidx.compose.foundation.BorderStroke? =
+    if (LocalWireframe.current) androidx.compose.foundation.BorderStroke(width, MaterialTheme.colorScheme.outline) else null
+
+/** Black & white, no fills: containers match the background; dialogs and menus keep a faint grey so they stand out. */
+private fun wireScheme(dark: Boolean): ColorScheme {
+    val bg = if (dark) Color.Black else Color.White
+    val fg = if (dark) Color(0xFFEDEDED) else Color(0xFF111111)
+    val faint = if (dark) Color(0xFF141414) else Color(0xFFF4F4F4)
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = fg, onPrimary = bg, primaryContainer = bg, onPrimaryContainer = fg,
+        secondary = fg, onSecondary = bg, secondaryContainer = bg, onSecondaryContainer = fg,
+        tertiary = fg, onTertiary = bg, tertiaryContainer = bg, onTertiaryContainer = fg,
+        background = bg, onBackground = fg, surface = bg, onSurface = fg,
+        surfaceVariant = bg, onSurfaceVariant = if (dark) Color(0xFFA8A8A8) else Color(0xFF5E5E5E),
+        surfaceContainerLowest = bg, surfaceContainerLow = bg, surfaceContainer = bg,
+        surfaceContainerHigh = faint, surfaceContainerHighest = faint,
+        outline = fg, outlineVariant = if (dark) Color(0xFF3A3A3A) else Color(0xFFD0D0D0),
+        errorContainer = bg, onErrorContainer = if (dark) Color(0xFFFF8A80) else Color(0xFFC62828),
+    )
+}
+
 private val SiftShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -127,6 +157,7 @@ val THEME_LABELS = linkedMapOf(
     "MIDNIGHT" to "Midnight", "ONYX" to "Onyx (always dark)", "OCEAN" to "Ocean", "CYAN" to "Cyan",
     "TEAL" to "Teal", "MINT" to "Mint", "GOLD" to "Gold", "PEACH" to "Peach", "ROSE" to "Rose", "RUBY" to "Ruby",
     "MAGENTA" to "Magenta", "PLUM" to "Plum", "LAVENDER" to "Lavender", "MONO" to "Mono",
+    "BW" to "Black & White", "WIRE" to "Wireframe",
 )
 
 /** Gradient shown in the theme picker: the matching icon's background and accent. */
@@ -142,6 +173,8 @@ val THEME_SWATCHES: Map<String, List<Color>> = mapOf(
     "PLUM" to listOf(Color(0xFF2A1240), Color(0xFFFF8FB8)),
     "MONO" to listOf(Color(0xFF000000), Color(0xFFBDBDBD)),
     "ONYX" to listOf(Color(0xFF000000), Color(0xFF4D9FFF)),
+    "BW" to listOf(Color(0xFFFFFFFF), Color(0xFF000000)),
+    "WIRE" to listOf(Color(0xFF000000), Color(0xFFFFFFFF), Color(0xFF000000), Color(0xFFFFFFFF)),
     "CYAN" to listOf(Color(0xFFE0F7FA), Color(0xFF00838F)),
     "TEAL" to listOf(Color(0xFFA7F3E4), Color(0xFF00695C)),
     "RUBY" to listOf(Color(0xFFFFD9DF), Color(0xFFB3123A)),
@@ -161,8 +194,14 @@ fun SiftTheme(prefs: Prefs = Prefs(), content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val scheme = if (prefs.theme == "SYSTEM" && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-    } else scheme(if (prefs.theme == "SYSTEM") "MIDNIGHT" else prefs.theme, dark)
+    } else if (prefs.theme == "WIRE") wireScheme(dark)
+    else scheme(if (prefs.theme == "SYSTEM") "MIDNIGHT" else prefs.theme, dark)
     MaterialTheme(colorScheme = scheme, shapes = SiftShapes, typography = typography()) {
-        CompositionLocalProvider(LocalListDensity provides ListDensity.of(prefs.density), content = content)
+        CompositionLocalProvider(
+            LocalListDensity provides ListDensity.of(prefs.density),
+            LocalWireframe provides (prefs.theme == "WIRE"),
+            LocalGreyAvatars provides (prefs.theme == "BW" || prefs.theme == "WIRE"),
+            content = content,
+        )
     }
 }

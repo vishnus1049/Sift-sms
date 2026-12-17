@@ -57,7 +57,7 @@ fun GroupedItem(
     content: @Composable RowScope.() -> Unit,
 ) {
     val color = if (highlighted) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer
-    Surface(
+    Surface(border = app.sift.sms.ui.theme.wireStroke(), 
         shape = groupShape(index, count),
         color = color,
         modifier = modifier
@@ -90,7 +90,7 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SearchPill(placeholder: String, onClick: () -> Unit, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
-    Surface(
+    Surface(border = app.sift.sms.ui.theme.wireStroke(), 
         onClick = onClick,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
