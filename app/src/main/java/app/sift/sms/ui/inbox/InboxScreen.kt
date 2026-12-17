@@ -414,6 +414,12 @@ private fun MessagesPage(
                 onPin = { vm.pinMany(selected, !selectedConvs.all { it.pinned }); selected = emptySet() },
                 pinLabel = if (selectedConvs.isNotEmpty() && selectedConvs.all { it.pinned }) "Unpin" else "Pin to top",
                 onMove = { moveIds = selected },
+                // Only the chats shown in this tab (respects "Unread only"); Delete still asks first.
+                allSelected = listFor(MsgTab.entries[pager.currentPage]).let { l -> l.isNotEmpty() && l.all { it.threadId in selected } },
+                onSelectAll = {
+                    val ids = listFor(MsgTab.entries[pager.currentPage]).map { it.threadId }.toSet()
+                    selected = if (ids.all { it in selected }) emptySet() else ids
+                },
             )
         } else Header("Messages") {
             IconButton(onClick = openSearch) { Icon(Icons.Default.Search, "Search") }
@@ -630,6 +636,7 @@ private fun CardBillsHeader(vm: MainViewModel, openThread: (Long) -> Unit) {
 private fun SelectionBar(
     count: Int, onClose: () -> Unit, onRead: () -> Unit, onArchive: () -> Unit, onBlock: () -> Unit,
     onDelete: () -> Unit, onPin: () -> Unit, pinLabel: String, onMove: () -> Unit,
+    allSelected: Boolean, onSelectAll: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -645,6 +652,7 @@ private fun SelectionBar(
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                    DropdownMenuItem(text = { Text(if (allSelected) "Deselect all" else "Select all") }, onClick = { menu = false; onSelectAll() })
                     DropdownMenuItem(text = { Text("Mark as read") }, onClick = { menu = false; onRead() })
                     DropdownMenuItem(text = { Text(pinLabel) }, onClick = { menu = false; onPin() })
                     DropdownMenuItem(text = { Text("Block sender") }, onClick = { menu = false; onBlock() })
