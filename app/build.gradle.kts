@@ -13,8 +13,8 @@ android {
         applicationId = "com.vstechlabs.sift" // Play Store ID (code package stays app.sift.sms)
         minSdk = 26
         targetSdk = 36
-        versionCode = 55
-        versionName = "1.9.3"
+        versionCode = 56
+        versionName = "1.9.4"
     }
 
     signingConfigs {
