@@ -74,7 +74,10 @@ class Settings(context: Context) {
         silentPromotions = sp.getBoolean("silentPromotions", true),
         hideBlocked = sp.getBoolean("hideBlocked", true),
         // themeV2 (1.9.3): themes now match the app icons. Old keys are mapped once; ROSE used to be purple.
-        theme = sp.getString("themeV2", null) ?: migrateTheme(sp.getString("theme", "MIDNIGHT")),
+        theme = (sp.getString("themeV2", null) ?: migrateTheme(sp.getString("theme", "MIDNIGHT"))).let {
+            // Removed in 1.9.8 as near-duplicates (their icons stay): Sky → Ocean, Snow → Midnight, Slate → Mono.
+            when (it) { "SKY" -> "OCEAN"; "SNOW" -> "MIDNIGHT"; "SLATE" -> "MONO"; else -> it }
+        },
         darkMode = sp.getString("darkMode", "SYSTEM") ?: "SYSTEM",
         defaultSubId = sp.getInt("defaultSubId", -1),
         swipeTabs = sp.getBoolean("swipeTabs", true),

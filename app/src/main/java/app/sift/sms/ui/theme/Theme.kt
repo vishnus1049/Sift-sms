@@ -40,11 +40,8 @@ private val PALETTES = mapOf(
     "LAVENDER" to Palette(0xFF5B3FD6, 0xFFFFFFFF, 0xFFE6DEFF, 0xFF1B0063, 0xFFB4A2FF, 0xFF2A0F80, 0xFF3F2A99, 0xFFE6DEFF, 0xFF3A2A7A, 0xFF5B3FD6),
     "GOLD" to Palette(0xFF8A6100, 0xFFFFFFFF, 0xFFFFDEA6, 0xFF2B1D00, 0xFFE8B04A, 0xFF2B1D00, 0xFF5C4300, 0xFFFFDEA6, 0xFF7A5A1E, 0xFF8A6100),
     "ROSE" to Palette(0xFFC2255C, 0xFFFFFFFF, 0xFFFFD9E2, 0xFF3E0020, 0xFFFF8FB0, 0xFF4A0024, 0xFF7E1440, 0xFFFFD9E2, 0xFF6E1036, 0xFFD6336C),
-    "SKY" to Palette(0xFF0B6FC2, 0xFFFFFFFF, 0xFFD6EBFF, 0xFF001D35, 0xFF9CD1FF, 0xFF00325A, 0xFF0A4A80, 0xFFD6EBFF, 0xFF1E5A8F, 0xFF1E88E5),
     "PEACH" to Palette(0xFFB84A0A, 0xFFFFFFFF, 0xFFFFDBC8, 0xFF381300, 0xFFFF9A5C, 0xFF3A1500, 0xFF783200, 0xFFFFDBC8, 0xFF7A3510, 0xFFF26B1D),
     "PLUM" to Palette(0xFF9B2F6A, 0xFFFFFFFF, 0xFFFFD8EA, 0xFF3B0022, 0xFFFF8FB8, 0xFF4A0A2C, 0xFF5E1F4A, 0xFFFFD8EA, 0xFF6A2A90, 0xFF6A2A90),
-    "SLATE" to Palette(0xFF3A4654, 0xFFFFFFFF, 0xFFDCE3EC, 0xFF141C25, 0xFF9FB4CC, 0xFF14202E, 0xFF34404E, 0xFFDCE3EC, 0xFF4A5868, 0xFF4A5868),
-    "SNOW" to Palette(0xFF1E2348, 0xFFFFFFFF, 0xFFE3E6F5, 0xFF0E1230, 0xFFAAB4F0, 0xFF141A40, 0xFF2E3460, 0xFFE3E6F5, 0L, 0L),
     // Theme-only (no matching icon). Onyx is always dark: its light values are never used.
     "ONYX" to Palette(0xFF4D9FFF, 0xFF001B3D, 0xFF0F2A4D, 0xFFD6E6FF, 0xFF4D9FFF, 0xFF001B3D, 0xFF0F2A4D, 0xFFD6E6FF, 0xFF0A1A33, 0xFF0A1A33),
     "CYAN" to Palette(0xFF00838F, 0xFFFFFFFF, 0xFFB2EBF2, 0xFF002024, 0xFF4DD0E1, 0xFF00363D, 0xFF004F58, 0xFFB2EBF2, 0xFF006064, 0xFF00ACC1),
@@ -127,9 +124,9 @@ private fun typography(): Typography {
 
 val THEME_LABELS = linkedMapOf(
     "SYSTEM" to "Material You",
-    "MIDNIGHT" to "Midnight", "ONYX" to "Onyx (always dark)", "OCEAN" to "Ocean", "SKY" to "Sky", "CYAN" to "Cyan",
+    "MIDNIGHT" to "Midnight", "ONYX" to "Onyx (always dark)", "OCEAN" to "Ocean", "CYAN" to "Cyan",
     "TEAL" to "Teal", "MINT" to "Mint", "GOLD" to "Gold", "PEACH" to "Peach", "ROSE" to "Rose", "RUBY" to "Ruby",
-    "MAGENTA" to "Magenta", "PLUM" to "Plum", "LAVENDER" to "Lavender", "SLATE" to "Slate", "SNOW" to "Snow", "MONO" to "Mono",
+    "MAGENTA" to "Magenta", "PLUM" to "Plum", "LAVENDER" to "Lavender", "MONO" to "Mono",
 )
 
 /** Gradient shown in the theme picker: the matching icon's background and accent. */
@@ -141,11 +138,8 @@ val THEME_SWATCHES: Map<String, List<Color>> = mapOf(
     "LAVENDER" to listOf(Color(0xFFEEE8FF), Color(0xFF5B3FD6)),
     "GOLD" to listOf(Color(0xFF121212), Color(0xFFE8B04A)),
     "ROSE" to listOf(Color(0xFFFFE8EE), Color(0xFFD6336C)),
-    "SKY" to listOf(Color(0xFFE3F1FF), Color(0xFF1E88E5)),
     "PEACH" to listOf(Color(0xFFFFEDE0), Color(0xFFF26B1D)),
     "PLUM" to listOf(Color(0xFF2A1240), Color(0xFFFF8FB8)),
-    "SLATE" to listOf(Color(0xFFECEFF3), Color(0xFF2F3640)),
-    "SNOW" to listOf(Color(0xFFFFFFFF), Color(0xFF1E2348)),
     "MONO" to listOf(Color(0xFF000000), Color(0xFFBDBDBD)),
     "ONYX" to listOf(Color(0xFF000000), Color(0xFF4D9FFF)),
     "CYAN" to listOf(Color(0xFFE0F7FA), Color(0xFF00838F)),
