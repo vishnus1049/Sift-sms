@@ -42,6 +42,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -433,22 +435,28 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         )
     }
 
-    var tab by rememberSaveable { mutableStateOf(0) }
+    // Tabs swipe like the inbox: the chips and the pages share one pager.
+    val pager = androidx.compose.foundation.pager.rememberPagerState { SETTINGS_TABS.size }
+    val tabScope = rememberCoroutineScope()
     LargeScaffold("Settings", onBack) { padding ->
       Column(Modifier.padding(padding).fillMaxSize()) {
+        val chipScroll = rememberScrollState()
+        // Keep the selected chip in view when swiping to the last tabs.
+        LaunchedEffect(pager.currentPage) { chipScroll.animateScrollTo(chipScroll.maxValue * pager.currentPage / (SETTINGS_TABS.size - 1)) }
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().horizontalScroll(chipScroll).padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SETTINGS_TABS.forEachIndexed { i, (label, icon) ->
                 FilterChip(
-                    selected = tab == i, onClick = { tab = i }, shape = CircleShape,
+                    selected = pager.currentPage == i, onClick = { tabScope.launch { pager.animateScrollToPage(i) } }, shape = CircleShape,
                     label = { Text(label) },
                     leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
                 )
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 40.dp)) {
+        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), key = { it }, verticalAlignment = Alignment.Top) { tab ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
         // (No "App status" row: when Sift isn't the default SMS app, the whole app shows the "paused" screen.)
             if (tab == 0) {
             item { SectionHeader("Appearance") }
@@ -574,7 +582,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     checked = p.scamGuard, onClick = { vm.updatePrefs { it.copy(scamGuard = !it.scamGuard) } })
             }
             if (p.scamGuard) item {
-                FlatRow(Icons.Outlined.Shield, "Auto-block high-risk scams", "Clear scams from unknown numbers go straight to Spam, silently",
+                FlatRow(Icons.Outlined.Shield, "Silence & block clear scams", "Possible scams already go to Spam. This also blocks the number and skips the notification for the clearest ones",
                     checked = p.autoBlockScams, onClick = { vm.updatePrefs { it.copy(autoBlockScams = !it.autoBlockScams) } })
             }
             item {
@@ -630,6 +638,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             item { FlatRow(Icons.Outlined.Info, "Version", value = version) }
             item { FlatRow(Icons.Outlined.CheckCircle, "Open source licences", "Android Jetpack, Material Components (Apache 2.0)") }
             }
+        }
         }
       }
     }
