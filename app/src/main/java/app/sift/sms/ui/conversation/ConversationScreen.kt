@@ -422,7 +422,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                 val day = dayOf(m.date)
                 val joinOlder = older != null && older.incoming == m.incoming && dayOf(older.date) == day && m.date - older.date < 5 * 60_000
                 val joinNewer = newer != null && newer.incoming == m.incoming && dayOf(newer.date) == day && newer.date - m.date < 5 * 60_000
-                Column {
+                Column(Modifier.animateItem()) { // deleted / undone / new messages slide and fade instead of jumping
                     if (older == null || dayOf(older.date) != day) DaySeparator(m.date)
                     Bubble(
                         m, joinOlder, joinNewer, isStarred = m.id in starred, vm = vm, onRetry = { vm.retry(m, subId) },
