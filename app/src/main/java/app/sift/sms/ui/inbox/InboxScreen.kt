@@ -513,7 +513,13 @@ private fun MessagesPage(
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete ${deleteIds.size} conversation${if (deleteIds.size > 1) "s" else ""}?") },
-        text = { Text("They'll be moved to Bin and can be restored for 30 days.") },
+        text = {
+            val hasMoney = visible.any { it.threadId in deleteIds && (it.tab == InboxTab.TRANSACTIONS || it.result.money != null) }
+            Text(
+                "They'll be moved to Bin and can be restored for 30 days." +
+                    if (hasMoney) "\n\nTransactions in these chats will no longer count in Finance." else "",
+            )
+        },
         confirmButton = {
             TextButton(onClick = { vm.deleteMany(deleteIds); selected = emptySet(); deleteIds = emptySet(); confirmDelete = false }) {
                 Text("Delete", color = MaterialTheme.colorScheme.error)

@@ -218,11 +218,13 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                     }) { Icon(if (allStarred) Icons.Default.Star else Icons.Outlined.StarBorder, if (allStarred) "Unstar" else "Star") }
                     IconButton(onClick = {
                         val ids = selected; val n = ids.size
+                        val hasMoney = selMsgs.any { it.result.money != null }
                         selected = emptySet()
                         vm.deleteMany(ids) { batch ->
                             scope.launch {
                                 val res = snackbar.showSnackbar(
-                                    if (n == 1) "Message moved to Bin" else "$n messages moved to Bin",
+                                    (if (n == 1) "Message moved to Bin" else "$n messages moved to Bin") +
+                                        if (hasMoney) " · no longer counted in Finance" else "",
                                     actionLabel = if (batch != null) "Undo" else null, duration = SnackbarDuration.Short,
                                 )
                                 if (res == SnackbarResult.ActionPerformed && batch != null) vm.undoDelete(batch)
