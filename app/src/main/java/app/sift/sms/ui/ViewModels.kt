@@ -288,7 +288,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun markRead(threadId: Long) = viewModelScope.launch { repo.markRead(threadId); Notifier.cancel(getApplication(), threadId) }
 
-    fun markAllRead(threadIds: List<Long>) = viewModelScope.launch { repo.markAllRead(threadIds); refresh() }
+    fun markAllRead(threadIds: List<Long>) = viewModelScope.launch {
+        clearUnread(threadIds.toSet())
+        repo.markAllRead(threadIds); refresh()
+    }
+
+    /**
+     * "Mark all as read" for a tab. Uses a fresh chat list, not the one on screen: the screen may still show the
+     * cached list from launch, which can miss chats that got new messages since, so those stayed unread.
+     */
+    fun markTabRead(tab: MessageClassifier.Tab, hideBlocked: Boolean) = viewModelScope.launch {
+        val shown = _conversations.value.filter { it.tab == tab && it.unread > 0 }.map { it.threadId }.toSet()
+        clearUnread(shown)
+        val fresh = repo.conversations()
+        val ids = fresh.filter { it.tab == tab && it.unread > 0 && !it.archived && !(hideBlocked && it.blocked) }.map { it.threadId }
+        repo.markAllRead(ids + shown); refresh()
+    }
+
+    /** Shows the chats as read straight away, before the provider update and reload finish. */
+    private fun clearUnread(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        _conversations.value = _conversations.value.map { if (it.threadId in ids && it.unread > 0) it.copy(unread = 0) else it }
+    }
 
     fun delete(threadId: Long) = viewModelScope.launch { repo.deleteThread(threadId); refresh() }
 

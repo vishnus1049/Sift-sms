@@ -844,7 +844,19 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         }
     }
 
-    suspend fun markAllRead(threadIds: List<Long>) = threadIds.forEach { markRead(it) }
+    /**
+     * One bulk update per 500 chats instead of one per chat: the provider fires a single change, so the list
+     * doesn't refresh half-way and show a count that's only partly cleared.
+     */
+    suspend fun markAllRead(threadIds: Collection<Long>) = withContext(Dispatchers.IO) {
+        val v = ContentValues().apply { put(Telephony.Sms.READ, 1); put(Telephony.Sms.SEEN, 1) }
+        val mv = ContentValues().apply { put(Telephony.Mms.READ, 1); put(Telephony.Mms.SEEN, 1) }
+        threadIds.distinct().chunked(500).forEach { chunk ->
+            val ids = chunk.joinToString(",") // Longs only, safe to inline
+            runCatching { cr.update(Telephony.Sms.CONTENT_URI, v, "${Telephony.Sms.THREAD_ID} IN ($ids) AND ${Telephony.Sms.READ} = 0", null) }
+            runCatching { cr.update(Telephony.Mms.CONTENT_URI, mv, "${Telephony.Mms.THREAD_ID} IN ($ids) AND ${Telephony.Mms.READ} = 0", null) }
+        }
+    }
 
     /** Moves every SMS of a chat to the bin, then deletes the chat (MMS in it are deleted permanently). */
     suspend fun deleteThread(threadId: Long) = withContext(Dispatchers.IO) {

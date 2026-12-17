@@ -255,6 +255,20 @@ private fun UnreadStrip(total: Int, unread: Int, on: Boolean, onToggle: (Boolean
     }
 }
 
+/** Quiet shortcut at the top of Promotions to the Spam & blocked folder; only shown when there is spam. */
+@Composable
+private fun SpamRow(count: Int, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Block, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
+        Text("Spam · $count", Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Open spam", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun OtpStrip(o: OtpItem, onCopy: () -> Unit, onOpen: () -> Unit) {
     val ctx = LocalContext.current
@@ -361,6 +375,7 @@ private fun MessagesPage(
 
     val visible = conversations.filter { !it.archived && !(prefs.hideBlocked && it.blocked) }
     val byTab = visible.groupBy { it.tab }
+    val spamCount = conversations.count { it.blocked && !it.archived }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     fun listFor(t: MsgTab): List<Conversation> = when (t) {
         MsgTab.PERSONAL -> byTab[InboxTab.PERSONAL]
@@ -404,7 +419,13 @@ private fun MessagesPage(
             IconButton(onClick = openSearch) { Icon(Icons.Default.Search, "Search") }
             HeaderMenu(openSettings, openSpam) { close ->
                 DropdownMenuItem(text = { Text("Mark all as read") }, leadingIcon = { Icon(Icons.Outlined.DoneAll, null) }, onClick = {
-                    close(); vm.markAllRead(listFor(MsgTab.entries[pager.currentPage]).filter { it.unread > 0 }.map { it.threadId })
+                    close()
+                    when (MsgTab.entries[pager.currentPage]) {
+                        MsgTab.PERSONAL -> vm.markTabRead(InboxTab.PERSONAL, prefs.hideBlocked)
+                        MsgTab.TRANSACTIONS -> vm.markTabRead(InboxTab.TRANSACTIONS, prefs.hideBlocked)
+                        MsgTab.PROMOTIONS -> vm.markTabRead(InboxTab.PROMOTIONS, prefs.hideBlocked)
+                        else -> {}
+                    }
                 })
                 DropdownMenuItem(text = { Text("Archived") }, leadingIcon = { Icon(Icons.Outlined.Archive, null) }, onClick = { close(); openArchived() })
                 DropdownMenuItem(text = { Text("Bin") }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { close(); openBin() })
@@ -463,7 +484,11 @@ private fun MessagesPage(
                     swipeLeft = prefs.swipeLeft, swipeRight = prefs.swipeRight,
                     onSwipeMove = { id -> moveIds = setOf(id) },
                     onSwipeDelete = { id -> deleteIds = setOf(id); confirmDelete = true },
-                    header = if (MsgTab.entries[page] == MsgTab.TRANSACTIONS) ({ CardBillsHeader(vm, openThread) }) else null,
+                    header = when {
+                        MsgTab.entries[page] == MsgTab.TRANSACTIONS -> ({ CardBillsHeader(vm, openThread) })
+                        MsgTab.entries[page] == MsgTab.PROMOTIONS && spamCount > 0 -> ({ SpamRow(spamCount, openSpam) })
+                        else -> null
+                    },
                 )
             }
         } }
