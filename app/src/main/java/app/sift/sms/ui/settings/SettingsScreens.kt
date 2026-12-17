@@ -183,6 +183,15 @@ private fun BackupNotice() {
     }
 }
 
+/** Settings → About → "Is my data safe?" Keep in line with the privacy policy. */
+private val SAFE_POINTS = listOf(
+    "No internet access" to "Sift doesn't have Android's internet permission, so it can't send your messages anywhere.",
+    "Everything stays on your phone" to "Sorting, OTPs, Finance and reminders are worked out on your phone. No account, no ads, no tracking.",
+    "Backups are yours" to "A backup is a file saved where you choose. You can protect it with a password.",
+    "Only while it's your SMS app" to "If another app becomes your default SMS app, Sift stops reading messages until you switch back.",
+    "Locks if you want" to "App lock, Finance lock, blocked screenshots and hidden lock-screen notifications are in Settings → Security.",
+)
+
 private const val PRIVACY_URL = "https://vstechlabs-apps.github.io/sift/privacy.html"
 private const val CONTACT_EMAIL = "vstechlabs.apps@gmail.com"
 
@@ -605,7 +614,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
             if (tab == 0) {
             item { SectionHeader("About") }
-            item { FlatRow(Icons.Outlined.Lock, "Privacy", "No internet permission. Messages never leave your phone.") }
+            item { FlatRow(Icons.Outlined.Lock, "Is my data safe?", "No internet permission. Messages never leave your phone.", onClick = { dialog = "safe" }) }
             item {
                 FlatRow(Icons.Outlined.Policy, "Privacy policy", "Opens in your browser", onClick = {
                     runCatching {
@@ -675,6 +684,21 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         "promoClean" -> ChoiceDialog(
             "Clean up old promotions", PROMO_CLEAN.entries.map { it.key.toString() to it.value },
             p.promoCleanDays.toString(), { k -> vm.updatePrefs { it.copy(promoCleanDays = k.toInt()) } }, { dialog = null },
+        )
+        "safe" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Is my data safe?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SAFE_POINTS.forEach { (q, a) ->
+                        Column {
+                            Text(q, fontWeight = FontWeight.SemiBold)
+                            Text(a, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text("OK") } },
         )
         "replies" -> QuickRepliesDialog(p.quickReplyList, onSave = { list -> vm.updatePrefs { it.copy(quickReplyList = list) } }, onDismiss = { dialog = null })
     }
