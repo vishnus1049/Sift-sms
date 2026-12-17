@@ -39,6 +39,18 @@ class TesterCasesTest {
         assertEquals(677.0, st.minDue!!, 0.01)
     }
 
+    @Test fun iciciStatementIsABillNotASpend() {
+        val body = "ICICI Bank Credit Card XX5006 Statement is sent to vi*************an@gmail.com. Total of Rs 32,654.54 or minimum of Rs 7,230.00 is due by 20-DEC-26."
+        val r = cls("TX-ICICIT-S", body)
+        assertEquals(Category.BILL, r.category)
+        assertNull(r.money?.direction)
+    }
+
+    @Test fun realDebitMentioningStatementStillCounts() {
+        val body = "INR 2,500.00 debited from A/c XX1234 on 10-Dec-26 for UPI txn. Check your mini statement for details. -ICICI"
+        assertEquals(Category.TRANSACTION, cls("VM-ICICIT-S", body).category)
+    }
+
     @Test fun cardPaymentReceiptStillCounts() {
         val body = "Payment of Rs 409.71 has been received on your ICICI Bank Credit Card XX5006 on 16-Dec-26. Thank you."
         assertEquals(Category.TRANSACTION, cls("VM-ICICIT-S", body).category)

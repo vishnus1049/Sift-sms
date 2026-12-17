@@ -198,7 +198,7 @@ data class FinanceOverview(
 private val OTP_HINT = Regex("""(?<!\d)\d{4,8}(?!\d)""")
 
 /** Rule version of the message index; bump when classifier/extractor rules change. */
-private const val INDEX_RULES = 3
+private const val INDEX_RULES = 4
 private const val INDEX_DAYS = 400L
 
 /** Words that make a business SMS worth a look on the Finance screen. */
