@@ -377,7 +377,7 @@ private fun PausedScreen(status: String?, onSetDefault: () -> Unit, onOpenSettin
         Spacer(Modifier.size(24.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.TextButton(onClick = {
-                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://vstechlabs-apps.github.io/Sift-sms/privacy.html"))) }
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://vstechlabs-apps.github.io/sift/privacy.html"))) }
             }) { Text("Privacy policy") }
             androidx.compose.material3.TextButton(onClick = {
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:vstechlabs.apps@gmail.com"))) }

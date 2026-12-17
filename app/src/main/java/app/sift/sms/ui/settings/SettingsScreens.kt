@@ -182,7 +182,7 @@ private fun BackupNotice() {
     }
 }
 
-private const val PRIVACY_URL = "https://vstechlabs-apps.github.io/Sift-sms/privacy.html"
+private const val PRIVACY_URL = "https://vstechlabs-apps.github.io/sift/privacy.html"
 private const val CONTACT_EMAIL = "vstechlabs.apps@gmail.com"
 
 @Composable
