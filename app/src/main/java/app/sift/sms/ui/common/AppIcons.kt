@@ -10,11 +10,14 @@ import app.sift.sms.R
 /** Launcher icon themes. Each maps to an <activity-alias> in the manifest. */
 enum class AppIcon(val label: String, val alias: String, val bg: Color, @DrawableRes val fg: Int) {
     MIDNIGHT("Midnight", ".ui.IconMidnight", Color(0xFF1E2348), R.drawable.ic_fg_midnight),
-    TEAL("Teal", ".ui.IconTeal", Color(0xFF0F6E5C), R.drawable.ic_fg_teal),
-    SUNSET("Sunset", ".ui.IconSunset", Color(0xFFF25C2E), R.drawable.ic_fg_sunset),
     OCEAN("Ocean", ".ui.IconOcean", Color(0xFF1565C0), R.drawable.ic_fg_ocean),
-    MINT("Mint", ".ui.IconMint", Color(0xFFD9F2EA), R.drawable.ic_fg_mint),
-    GRAPHITE("Graphite", ".ui.IconGraphite", Color(0xFF1C1C1E), R.drawable.ic_fg_graphite);
+    MINT("Mint", ".ui.IconMint", Color(0xFFE3F6EE), R.drawable.ic_fg_mint),
+    LAVENDER("Lavender", ".ui.IconLavender", Color(0xFFEEE8FF), R.drawable.ic_fg_lavender),
+    // Gold, Rose and Sky reuse the old Teal / Sunset / Graphite launcher aliases: anyone who had picked one of
+    // those simply sees the new icon after updating, instead of Sift disappearing from the home screen.
+    GOLD("Gold", ".ui.IconTeal", Color(0xFF121212), R.drawable.ic_fg_gold),
+    ROSE("Rose", ".ui.IconSunset", Color(0xFFFFE8EE), R.drawable.ic_fg_rose),
+    SKY("Sky", ".ui.IconGraphite", Color(0xFFE3F1FF), R.drawable.ic_fg_sky);
 
     private fun component(context: Context) = ComponentName(context.packageName, "app.sift.sms$alias") // aliases live in the code package, not the app ID
 

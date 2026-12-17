@@ -65,13 +65,13 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Launcher icon "teal" (switchable in Settings → App icon) -->
+        <!-- Launcher icon "gold" (alias kept from the old "teal" icon so updates never remove a launcher entry) -->
         <activity-alias
             android:name=".ui.IconTeal"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_teal"
-            android:roundIcon="@mipmap/ic_launcher_teal"
+            android:icon="@mipmap/ic_launcher_gold"
+            android:roundIcon="@mipmap/ic_launcher_gold"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -79,13 +79,13 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Launcher icon "sunset" (switchable in Settings → App icon) -->
+        <!-- Launcher icon "rose" (alias kept from the old "sunset" icon so updates never remove a launcher entry) -->
         <activity-alias
             android:name=".ui.IconSunset"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_sunset"
-            android:roundIcon="@mipmap/ic_launcher_sunset"
+            android:icon="@mipmap/ic_launcher_rose"
+            android:roundIcon="@mipmap/ic_launcher_rose"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -121,13 +121,27 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Launcher icon "graphite" (switchable in Settings → App icon) -->
+        <!-- Launcher icon "lavender" (switchable in Settings → App icon) -->
+        <activity-alias
+            android:name=".ui.IconLavender"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_lavender"
+            android:roundIcon="@mipmap/ic_launcher_lavender"
+            android:targetActivity=".ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Launcher icon "sky" (alias kept from the old "graphite" icon so updates never remove a launcher entry) -->
         <activity-alias
             android:name=".ui.IconGraphite"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_graphite"
-            android:roundIcon="@mipmap/ic_launcher_graphite"
+            android:icon="@mipmap/ic_launcher_sky"
+            android:roundIcon="@mipmap/ic_launcher_sky"
             android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
