@@ -11,6 +11,8 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Deselect
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -667,14 +669,16 @@ private fun SelectionBar(
                 maxLines = 1, softWrap = false, modifier = Modifier.weight(1f),
                 onTextLayout = { if (!short && it.hasVisualOverflow) short = true },
             )
+            IconButton(onClick = onSelectAll) {
+                Icon(if (allSelected) Icons.Outlined.Deselect else Icons.Outlined.SelectAll, if (allSelected) "Deselect all" else "Select all")
+            }
             IconButton(onClick = onMove) { Icon(Icons.Outlined.DriveFileMove, "Move to") }
-            IconButton(onClick = onArchive) { Icon(Icons.Outlined.Archive, "Archive") }
             IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
-                    DropdownMenuItem(text = { Text(if (allSelected) "Deselect all" else "Select all") }, onClick = { menu = false; onSelectAll() })
                     DropdownMenuItem(text = { Text("Mark as read") }, onClick = { menu = false; onRead() })
+                    DropdownMenuItem(text = { Text("Archive") }, onClick = { menu = false; onArchive() })
                     DropdownMenuItem(text = { Text(pinLabel) }, onClick = { menu = false; onPin() })
                     DropdownMenuItem(text = { Text("Block sender") }, onClick = { menu = false; onBlock() })
                 }
