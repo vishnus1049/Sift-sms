@@ -699,7 +699,7 @@ private fun SelectionBar(
 private fun PillTab(label: String, selected: Boolean, dot: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box {
-        Surface(border = app.sift.sms.ui.theme.wireStroke(), 
+        Surface(
             onClick = onClick,
             shape = CircleShape,
             color = if (selected) scheme.primary else Color.Transparent,
