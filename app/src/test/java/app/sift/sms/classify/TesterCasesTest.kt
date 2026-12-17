@@ -46,6 +46,25 @@ class TesterCasesTest {
         assertNull(r.money?.direction)
     }
 
+    @Test fun iciciCard9008StatementSentTwice() {
+        val body = "ICICI Bank Credit Card XX9008 Statement is sent to vi*************an@gmail.com. Total of Rs 5,909.71 or minimum of Rs 3,190.00 is due by 16-DEC-26."
+        assertEquals(Category.BILL, cls("AD-ICICIT-S", body).category)
+        val st = Extractors.cardStatement(body, LocalDate.of(2026, 12, 5))!!
+        assertEquals(5909.71, st.totalDue!!, 0.01)
+        // The real spend on the same card the same day still counts.
+        assertEquals(Category.TRANSACTION, cls("AD-ICICIT-S",
+            "Rs 9,879.00 spent on ICICI Bank Card XX9008 on 05-Dec-26 at AMAZON PAY IN F. Avl Lmt: Rs 6,36,802.69. To dispute, call 18002662/SMS BLOCK 9008 to 9215676766.").category)
+    }
+
+    @Test fun airtelPostpaidBillIsNotASpend() {
+        val body = "Your Airtel bill has been generated. Details below - Good news! You have a Rs. 100 coupon waiting for you. Pay your bill on the Airtel Thanks app to redeem it. " +
+            "Current Month Payable Amount: Rs. 160.18 (Inclusive of tax) Due By: 06-Sep-26 Bill Summary Available balance in account: Rs. 923.44 " +
+            "This month Plan Rental: Rs. 918.32 Tax: Rs. 165.30 This Month total charges: Rs. 1083.62 Amount to be paid: Rs. 160.18 To view bill breakup & pay, click - https://i.airtel.in/Payment_OneAirtel"
+        val r = cls("AD-AIRBIL-S", body)
+        assertEquals(Category.BILL, r.category)
+        assertNull(r.money?.direction)
+    }
+
     @Test fun realDebitMentioningStatementStillCounts() {
         val body = "INR 2,500.00 debited from A/c XX1234 on 10-Dec-26 for UPI txn. Check your mini statement for details. -ICICI"
         assertEquals(Category.TRANSACTION, cls("VM-ICICIT-S", body).category)

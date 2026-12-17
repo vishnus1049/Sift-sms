@@ -111,7 +111,7 @@ object FinanceRules {
     /** Bill / statement notices: something is due, no money has moved yet. */
     private val STATEMENT_NOTICE = Regex(
         // "Statement" alone (ICICI) or "E-statement" (SBI); "Total of Rs X or minimum of Rs Y is due by …".
-        """\b(?:e-?\s*)?statement\b|\btotal\s*(?:amt|amount)\.?\s*due\b|\bmin(?:imum)?\.?\s*(?:amt|amount)\.?\s*due\b|\bpayable\s*by\b|\bamount\s*due\s*of\b|\bminimum\s*(?:of\s*)?(?:rs\.?|inr|₹)\s*[\d,.]+\s*(?:is\s*)?due\b|\bis\s*due\s*(?:by|on)\b""",
+        """\b(?:e-?\s*)?statement\b|\btotal\s*(?:amt|amount)\.?\s*due\b|\bmin(?:imum)?\.?\s*(?:amt|amount)\.?\s*due\b|\bpayable\s*by\b|\bamount\s*due\s*of\b|\bminimum\s*(?:of\s*)?(?:rs\.?|inr|₹)\s*[\d,.]+\s*(?:is\s*)?due\b|\bis\s*due\s*(?:by|on)\b|\bdue\s*(?:by|on|date)\s*[:\-]|\bpayable\s*amount\b|\bamount\s*(?:to\s*be\s*paid|payable)\b|\bbill\s*(?:summary|has\s*been\s*generated|is\s*generated)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val REAL_ACTION = Regex(
