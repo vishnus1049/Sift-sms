@@ -356,6 +356,16 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
     val p by vm.prefs.collectAsStateWithLifecycle()
     val backup by vm.backup.collectAsStateWithLifecycle()
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
+    var iconOffer by remember { mutableStateOf<AppIcon?>(null) } // after a theme change: "Change the icon too?"
+    iconOffer?.let { icon ->
+        AlertDialog(
+            onDismissRequest = { iconOffer = null },
+            title = { Text("Change the app icon too?") },
+            text = { Text("Use the ${icon.label} icon so it matches the theme. Sift may restart.") },
+            confirmButton = { TextButton(onClick = { iconOffer = null; AppIcon.set(ctx, icon) }) { Text("Yes") } },
+            dismissButton = { TextButton(onClick = { iconOffer = null }) { Text("Just the theme") } },
+        )
+    }
     val sims = remember { ctx.sift.repo.sims() }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
 
@@ -614,7 +624,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
     }
 
     when (dialog) {
-        "theme" -> ThemeSheet(p.theme, onApply = { k -> vm.updatePrefs { it.copy(theme = k) } }, onDismiss = { dialog = null })
+        "theme" -> ThemeSheet(p.theme, onApply = { k ->
+            vm.updatePrefs { it.copy(theme = k) } // saved first: an icon change may restart Sift
+            iconOffer = AppIcon.entries.firstOrNull { it.name == k }?.takeIf { it != AppIcon.current(ctx) }
+        }, onDismiss = { dialog = null })
         "dark" -> ChoiceDialog(
             "Dark mode", listOf("SYSTEM" to "Use system setting", "LIGHT" to "Off (light)", "DARK" to "On (dark)"),
             p.darkMode, { k -> vm.updatePrefs { it.copy(darkMode = k) } }, { dialog = null },
@@ -638,7 +651,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         "icon" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("App icon") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { IconPicker(p.theme) { k -> vm.updatePrefs { it.copy(theme = k) } } } }, // 12 icons: scrolls on small screens
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { IconPicker() } }, // 12 icons: scrolls on small screens
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Done") } },
         )
         "density" -> ChoiceDialog(
@@ -691,19 +704,9 @@ private fun QuickRepliesDialog(current: List<String>, onSave: (List<String>) -> 
 }
 
 @Composable
-private fun IconPicker(theme: String, onTheme: (String) -> Unit) {
+private fun IconPicker() {
     val ctx = LocalContext.current
     var selected by remember { mutableStateOf(AppIcon.current(ctx)) }
-    var offer by remember { mutableStateOf<AppIcon?>(null) } // "Use the matching theme too?" — never forced
-    offer?.let { icon ->
-        AlertDialog(
-            onDismissRequest = { offer = null },
-            title = { Text("Match the theme?") },
-            text = { Text("Use the ${icon.label} theme too, so the app colours match the icon?") },
-            confirmButton = { TextButton(onClick = { onTheme(icon.name); offer = null }) { Text("Yes") } },
-            dismissButton = { TextButton(onClick = { offer = null }) { Text("Just the icon") } },
-        )
-    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AppIcon.entries.forEach { icon ->
             val isSel = icon == selected
@@ -719,7 +722,6 @@ private fun IconPicker(theme: String, onTheme: (String) -> Unit) {
                             if (icon != selected) {
                                 AppIcon.set(ctx, icon)
                                 selected = icon
-                                if (theme != icon.name) offer = icon
                                 Toast.makeText(ctx, "Icon changed. Your home screen may take a few seconds to update.", Toast.LENGTH_LONG).show()
                             }
                         },
