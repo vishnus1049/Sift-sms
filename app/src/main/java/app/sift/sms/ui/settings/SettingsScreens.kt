@@ -638,7 +638,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         "icon" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("App icon") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { IconPicker() } }, // 12 icons: scrolls on small screens
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { IconPicker(p.theme) { k -> vm.updatePrefs { it.copy(theme = k) } } } }, // 12 icons: scrolls on small screens
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Done") } },
         )
         "density" -> ChoiceDialog(
@@ -691,9 +691,19 @@ private fun QuickRepliesDialog(current: List<String>, onSave: (List<String>) -> 
 }
 
 @Composable
-private fun IconPicker() {
+private fun IconPicker(theme: String, onTheme: (String) -> Unit) {
     val ctx = LocalContext.current
     var selected by remember { mutableStateOf(AppIcon.current(ctx)) }
+    var offer by remember { mutableStateOf<AppIcon?>(null) } // "Use the matching theme too?" — never forced
+    offer?.let { icon ->
+        AlertDialog(
+            onDismissRequest = { offer = null },
+            title = { Text("Match the theme?") },
+            text = { Text("Use the ${icon.label} theme too, so the app colours match the icon?") },
+            confirmButton = { TextButton(onClick = { onTheme(icon.name); offer = null }) { Text("Yes") } },
+            dismissButton = { TextButton(onClick = { offer = null }) { Text("Just the icon") } },
+        )
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AppIcon.entries.forEach { icon ->
             val isSel = icon == selected
@@ -709,6 +719,7 @@ private fun IconPicker() {
                             if (icon != selected) {
                                 AppIcon.set(ctx, icon)
                                 selected = icon
+                                if (theme != icon.name) offer = icon
                                 Toast.makeText(ctx, "Icon changed. Your home screen may take a few seconds to update.", Toast.LENGTH_LONG).show()
                             }
                         },

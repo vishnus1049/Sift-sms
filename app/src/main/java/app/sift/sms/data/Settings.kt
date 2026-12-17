@@ -13,7 +13,7 @@ data class Prefs(
     val otpAutoCopy: Boolean = false,
     val silentPromotions: Boolean = true,
     val hideBlocked: Boolean = true,
-    /** "SYSTEM" = Material You wallpaper colours, otherwise an AppIcon theme name (MIDNIGHT, TEAL…). */
+    /** "SYSTEM" = Material You wallpaper colours, otherwise an AppIcon name (MIDNIGHT, OCEAN…). */
     val theme: String = "MIDNIGHT",
     /** SYSTEM, LIGHT or DARK. */
     val darkMode: String = "SYSTEM",
@@ -57,13 +57,24 @@ class Settings(context: Context) {
     val state: StateFlow<Prefs> = _state.asStateFlow()
     val current: Prefs get() = _state.value
 
+    private fun migrateTheme(old: String?): String = when (old) {
+        "ROSE" -> "LAVENDER"   // "Rose Quartz" was violet
+        "ROSY" -> "ROSE"
+        "APRICOT", "SUNSET" -> "PEACH"
+        "TEAL" -> "MINT"
+        "GRAPHITE" -> "MONO"
+        null -> "MIDNIGHT"
+        else -> old
+    }
+
     private fun read() = Prefs(
         otpAutoDelete = sp.getBoolean("otpAutoDelete", false),
         otpRetentionHours = sp.getInt("otpRetentionHours", 24),
         otpAutoCopy = sp.getBoolean("otpAutoCopy", false),
         silentPromotions = sp.getBoolean("silentPromotions", true),
         hideBlocked = sp.getBoolean("hideBlocked", true),
-        theme = sp.getString("theme", "MIDNIGHT") ?: "MIDNIGHT",
+        // themeV2 (1.9.3): themes now match the app icons. Old keys are mapped once; ROSE used to be purple.
+        theme = sp.getString("themeV2", null) ?: migrateTheme(sp.getString("theme", "MIDNIGHT")),
         darkMode = sp.getString("darkMode", "SYSTEM") ?: "SYSTEM",
         defaultSubId = sp.getInt("defaultSubId", -1),
         swipeTabs = sp.getBoolean("swipeTabs", true),
@@ -94,7 +105,7 @@ class Settings(context: Context) {
             .putBoolean("otpAutoCopy", p.otpAutoCopy)
             .putBoolean("silentPromotions", p.silentPromotions)
             .putBoolean("hideBlocked", p.hideBlocked)
-            .putString("theme", p.theme)
+            .putString("themeV2", p.theme)
             .putString("darkMode", p.darkMode)
             .putInt("defaultSubId", p.defaultSubId)
             .putBoolean("swipeTabs", p.swipeTabs)

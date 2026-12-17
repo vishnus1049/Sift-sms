@@ -32,19 +32,24 @@ private data class Palette(
     val tintD: Long, val tintL: Long,
 )
 
+/** One palette per app icon (same keys as AppIcon). tint 0 = pure neutral surfaces (Snow, Mono). */
 private val PALETTES = mapOf(
     "MIDNIGHT" to Palette(0xFF3F51B5, 0xFFFFFFFF, 0xFFDDE1FF, 0xFF0F1A5C, 0xFF7C8CE0, 0xFFFFFFFF, 0xFF2B3166, 0xFFDDE1FF, 0xFF1E2348, 0xFF3F51B5),
-    "TEAL" to Palette(0xFF006B5A, 0xFFFFFFFF, 0xFF9FF2DB, 0xFF00201A, 0xFF4FB99F, 0xFF00201A, 0xFF005143, 0xFF9FF2DB, 0xFF0F6E5C, 0xFF006B5A),
-    "SUNSET" to Palette(0xFFB33C14, 0xFFFFFFFF, 0xFFFFDBD0, 0xFF3A0B00, 0xFFF2794E, 0xFF2B0A00, 0xFF6E2509, 0xFFFFDBD0, 0xFFF25C2E, 0xFFB33C14),
     "OCEAN" to Palette(0xFF1565C0, 0xFFFFFFFF, 0xFFD3E4FF, 0xFF001C3A, 0xFF5E9BE8, 0xFFFFFFFF, 0xFF0D3E78, 0xFFD3E4FF, 0xFF1565C0, 0xFF1565C0),
     "MINT" to Palette(0xFF2E7D64, 0xFFFFFFFF, 0xFFC6F0E0, 0xFF00201A, 0xFF7FD8BF, 0xFF00382E, 0xFF1F5B4B, 0xFFC6F0E0, 0xFF2E7D64, 0xFF2E7D64),
-    "ROSE" to Palette(0xFF8E3FC7, 0xFFFFFFFF, 0xFFF3DAFF, 0xFF2E004E, 0xFFC77DEB, 0xFF2E004E, 0xFF5B2585, 0xFFF3DAFF, 0xFF4A1D6E, 0xFF8E3FC7),
-    "APRICOT" to Palette(0xFFB35C00, 0xFFFFFFFF, 0xFFFFDCBE, 0xFF3A1A00, 0xFFFFA14D, 0xFF2E1500, 0xFF6E3800, 0xFFFFDCBE, 0xFF7A3E00, 0xFFB35C00),
-    "ROSY" to Palette(0xFFC2185B, 0xFFFFFFFF, 0xFFFFD9E2, 0xFF3E0020, 0xFFFF7AA2, 0xFF3E0020, 0xFF7E1440, 0xFFFFD9E2, 0xFF6E1036, 0xFFC2185B),
-    "GRAPHITE" to Palette(0xFF4C6A00, 0xFFFFFFFF, 0xFFD7F28F, 0xFF151F00, 0xFFB8E836, 0xFF1C1C1E, 0xFF3A4A10, 0xFFD7F28F, 0xFF3A3A3C, 0xFF4C6A00),
+    "LAVENDER" to Palette(0xFF5B3FD6, 0xFFFFFFFF, 0xFFE6DEFF, 0xFF1B0063, 0xFFB4A2FF, 0xFF2A0F80, 0xFF3F2A99, 0xFFE6DEFF, 0xFF3A2A7A, 0xFF5B3FD6),
+    "GOLD" to Palette(0xFF8A6100, 0xFFFFFFFF, 0xFFFFDEA6, 0xFF2B1D00, 0xFFE8B04A, 0xFF2B1D00, 0xFF5C4300, 0xFFFFDEA6, 0xFF7A5A1E, 0xFF8A6100),
+    "ROSE" to Palette(0xFFC2255C, 0xFFFFFFFF, 0xFFFFD9E2, 0xFF3E0020, 0xFFFF8FB0, 0xFF4A0024, 0xFF7E1440, 0xFFFFD9E2, 0xFF6E1036, 0xFFD6336C),
+    "SKY" to Palette(0xFF0B6FC2, 0xFFFFFFFF, 0xFFD6EBFF, 0xFF001D35, 0xFF9CD1FF, 0xFF00325A, 0xFF0A4A80, 0xFFD6EBFF, 0xFF1E5A8F, 0xFF1E88E5),
+    "PEACH" to Palette(0xFFB84A0A, 0xFFFFFFFF, 0xFFFFDBC8, 0xFF381300, 0xFFFF9A5C, 0xFF3A1500, 0xFF783200, 0xFFFFDBC8, 0xFF7A3510, 0xFFF26B1D),
+    "PLUM" to Palette(0xFF9B2F6A, 0xFFFFFFFF, 0xFFFFD8EA, 0xFF3B0022, 0xFFFF8FB8, 0xFF4A0A2C, 0xFF5E1F4A, 0xFFFFD8EA, 0xFF6A2A90, 0xFF6A2A90),
+    "SLATE" to Palette(0xFF3A4654, 0xFFFFFFFF, 0xFFDCE3EC, 0xFF141C25, 0xFF9FB4CC, 0xFF14202E, 0xFF34404E, 0xFFDCE3EC, 0xFF4A5868, 0xFF4A5868),
+    "SNOW" to Palette(0xFF1E2348, 0xFFFFFFFF, 0xFFE3E6F5, 0xFF0E1230, 0xFFAAB4F0, 0xFF141A40, 0xFF2E3460, 0xFFE3E6F5, 0L, 0L),
+    "MONO" to Palette(0xFF1A1A1A, 0xFFFFFFFF, 0xFFE6E6E6, 0xFF111111, 0xFFE6E6E6, 0xFF111111, 0xFF333333, 0xFFEEEEEE, 0L, 0L),
 )
 
 private fun mix(base: Long, tint: Long, amount: Float): Color {
+    if (tint == 0L) return Color(base)
     val b = Color(base); val t = Color(tint)
     return Color(
         red = b.red + (t.red - b.red) * amount,
@@ -116,22 +121,26 @@ private fun typography(): Typography {
 
 val THEME_LABELS = linkedMapOf(
     "SYSTEM" to "Material You",
-    "MIDNIGHT" to "Midnight", "TEAL" to "Teal Turquoise", "OCEAN" to "Ocean Blue", "MINT" to "Mint",
-    "ROSE" to "Rose Quartz", "APRICOT" to "Apricot Orange", "SUNSET" to "Sunset", "ROSY" to "Rosy Red", "GRAPHITE" to "Graphite Lime",
+    "MIDNIGHT" to "Midnight", "OCEAN" to "Ocean", "MINT" to "Mint", "LAVENDER" to "Lavender",
+    "GOLD" to "Gold", "ROSE" to "Rose", "SKY" to "Sky", "PEACH" to "Peach",
+    "PLUM" to "Plum", "SLATE" to "Slate", "SNOW" to "Snow", "MONO" to "Mono",
 )
 
-/** Two-colour gradient shown in the theme picker. */
+/** Gradient shown in the theme picker: the matching icon's background and accent. */
 val THEME_SWATCHES: Map<String, List<Color>> = mapOf(
     "SYSTEM" to listOf(Color(0xFF4285F4), Color(0xFF34A853), Color(0xFFFBBC05), Color(0xFFEA4335)),
-    "MIDNIGHT" to listOf(Color(0xFF05060C), Color(0xFF2B3166)),
-    "TEAL" to listOf(Color(0xFFA6C24F), Color(0xFF00897B)),
-    "OCEAN" to listOf(Color(0xFF42A5F5), Color(0xFF0D47A1)),
-    "MINT" to listOf(Color(0xFFB2F2DC), Color(0xFF2E7D64)),
-    "ROSE" to listOf(Color(0xFF7C4DFF), Color(0xFFD94FA0)),
-    "APRICOT" to listOf(Color(0xFFFDD835), Color(0xFFFF6D00)),
-    "SUNSET" to listOf(Color(0xFFFF8A65), Color(0xFFD84315)),
-    "ROSY" to listOf(Color(0xFFFF2E93), Color(0xFFC62828)),
-    "GRAPHITE" to listOf(Color(0xFF2C2C2E), Color(0xFFB8E836)),
+    "MIDNIGHT" to listOf(Color(0xFF1E2348), Color(0xFF7EC8F2)),
+    "OCEAN" to listOf(Color(0xFF1565C0), Color(0xFF80DEEA)),
+    "MINT" to listOf(Color(0xFFE3F6EE), Color(0xFF0E5A45)),
+    "LAVENDER" to listOf(Color(0xFFEEE8FF), Color(0xFF5B3FD6)),
+    "GOLD" to listOf(Color(0xFF121212), Color(0xFFE8B04A)),
+    "ROSE" to listOf(Color(0xFFFFE8EE), Color(0xFFD6336C)),
+    "SKY" to listOf(Color(0xFFE3F1FF), Color(0xFF1E88E5)),
+    "PEACH" to listOf(Color(0xFFFFEDE0), Color(0xFFF26B1D)),
+    "PLUM" to listOf(Color(0xFF2A1240), Color(0xFFFF8FB8)),
+    "SLATE" to listOf(Color(0xFFECEFF3), Color(0xFF2F3640)),
+    "SNOW" to listOf(Color(0xFFFFFFFF), Color(0xFF1E2348)),
+    "MONO" to listOf(Color(0xFF000000), Color(0xFFBDBDBD)),
 )
 
 @Composable
