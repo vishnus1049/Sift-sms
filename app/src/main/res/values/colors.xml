@@ -7,6 +7,11 @@
     <color name="icon_bg_gold">#121212</color>
     <color name="icon_bg_rose">#FFE8EE</color>
     <color name="icon_bg_sky">#E3F1FF</color>
+    <color name="icon_bg_peach">#FFEDE0</color>
+    <color name="icon_bg_plum">#2A1240</color>
+    <color name="icon_bg_slate">#ECEFF3</color>
+    <color name="icon_bg_snow">#FFFFFF</color>
+    <color name="icon_bg_ink">#000000</color>
     <color name="notif_accent">#3F51B5</color>
     <color name="widget_bg">#F4F5FB</color>
     <color name="widget_text">#1A1C2A</color>

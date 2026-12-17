@@ -9,6 +9,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhonelinkLock
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.outlined.NotificationsNone
@@ -637,7 +638,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         "icon" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text("App icon") },
-            text = { IconPicker() },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { IconPicker() } }, // 12 icons: scrolls on small screens
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Done") } },
         )
         "density" -> ChoiceDialog(

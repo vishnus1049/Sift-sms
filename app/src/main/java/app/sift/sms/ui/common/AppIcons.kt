@@ -17,7 +17,12 @@ enum class AppIcon(val label: String, val alias: String, val bg: Color, @Drawabl
     // those simply sees the new icon after updating, instead of Sift disappearing from the home screen.
     GOLD("Gold", ".ui.IconTeal", Color(0xFF121212), R.drawable.ic_fg_gold),
     ROSE("Rose", ".ui.IconSunset", Color(0xFFFFE8EE), R.drawable.ic_fg_rose),
-    SKY("Sky", ".ui.IconGraphite", Color(0xFFE3F1FF), R.drawable.ic_fg_sky);
+    SKY("Sky", ".ui.IconGraphite", Color(0xFFE3F1FF), R.drawable.ic_fg_sky),
+    PEACH("Peach", ".ui.IconPeach", Color(0xFFFFEDE0), R.drawable.ic_fg_peach),
+    PLUM("Plum", ".ui.IconPlum", Color(0xFF2A1240), R.drawable.ic_fg_plum),
+    SLATE("Slate", ".ui.IconSlate", Color(0xFFECEFF3), R.drawable.ic_fg_slate),
+    SNOW("Snow", ".ui.IconSnow", Color(0xFFFFFFFF), R.drawable.ic_fg_snow),
+    MONO("Mono", ".ui.IconMono", Color(0xFF000000), R.drawable.ic_fg_ink);
 
     private fun component(context: Context) = ComponentName(context.packageName, "app.sift.sms$alias") // aliases live in the code package, not the app ID
 
