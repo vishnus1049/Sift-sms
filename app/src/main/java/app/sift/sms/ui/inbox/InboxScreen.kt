@@ -645,7 +645,13 @@ private fun SelectionBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Cancel selection") }
-            Text("$count selected", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            // One line always; if "1444 selected" doesn't fit (small phones, large font), show just "1444".
+            var short by remember { mutableStateOf(false) }
+            Text(
+                if (short) "$count" else "$count selected", style = MaterialTheme.typography.titleLarge,
+                maxLines = 1, softWrap = false, modifier = Modifier.weight(1f),
+                onTextLayout = { if (!short && it.hasVisualOverflow) short = true },
+            )
             IconButton(onClick = onMove) { Icon(Icons.Outlined.DriveFileMove, "Move to") }
             IconButton(onClick = onArchive) { Icon(Icons.Outlined.Archive, "Archive") }
             IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete") }
