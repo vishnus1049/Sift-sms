@@ -830,6 +830,7 @@ private fun RuleRow(title: String, value: String, action: String = "Remove", onA
 
 @Composable
 fun SpamScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> Unit) {
+    val ctx = LocalContext.current
     val all by vm.conversations.collectAsStateWithLifecycle()
     val spam = all.filter { it.isSpam && !it.archived }
     var confirmAll by remember { mutableStateOf(false) }
@@ -860,9 +861,15 @@ fun SpamScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> Unit
                         Column(Modifier.weight(1f)) {
                             Text(c.title, style = MaterialTheme.typography.titleMedium)
                             Text(c.snippet, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(if (c.blocked) "Blocked" else "Possible scam", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                            Spacer(Modifier.height(4.dp))
+                            if (c.blocked) Text("Blocked", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                            else app.sift.sms.ui.inbox.ScamChip()
                         }
                         TextButton(onClick = { vm.notSpam(c) }) { Text("Not spam") }
+                        IconButton(onClick = {
+                            vm.delete(c.threadId)
+                            Toast.makeText(ctx, "Moved to Bin", Toast.LENGTH_SHORT).show()
+                        }) { Icon(Icons.Outlined.DeleteOutline, "Delete", tint = MaterialTheme.colorScheme.error) }
                     }
                     HorizontalDivider(Modifier.padding(start = 78.dp, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 }

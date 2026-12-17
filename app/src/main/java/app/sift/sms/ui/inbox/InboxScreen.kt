@@ -165,6 +165,7 @@ import app.sift.sms.ui.common.CategoryChip
 import app.sift.sms.ui.common.Security
 import app.sift.sms.ui.common.formatTime
 import app.sift.sms.ui.common.TimeBar
+import androidx.compose.material3.FilledTonalIconButton
 import app.sift.sms.ui.theme.Credit
 import app.sift.sms.ui.theme.Debit
 import app.sift.sms.ui.theme.UnreadDot
@@ -261,14 +262,19 @@ private fun UnreadStrip(total: Int, unread: Int, on: Boolean, onToggle: (Boolean
 /** Quiet shortcut at the top of Promotions to the Spam & blocked folder; only shown when there is spam. */
 @Composable
 private fun SpamRow(count: Int, onOpen: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val red = MaterialTheme.colorScheme.error
+    Surface(
+        onClick = onOpen, shape = RoundedCornerShape(16.dp), color = red.copy(alpha = 0.08f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, red.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        Icon(Icons.Outlined.Block, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(12.dp))
-        Text("Spam · $count", Modifier.weight(1f), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Open spam", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Block, null, Modifier.size(22.dp), tint = red)
+            Spacer(Modifier.width(14.dp))
+            Text("Spam", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = red)
+            Text("  ·  $count", Modifier.weight(1f), fontSize = 16.sp, color = red)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Open spam", Modifier.size(22.dp), tint = red)
+        }
     }
 }
 
@@ -286,12 +292,12 @@ private fun OtpStrip(o: OtpItem, more: Int, onMore: () -> Unit, onCopy: () -> Un
             Text(o.otp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Text("  ·  ${o.title}", Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
-            TextButton(onClick = {
+            if (more > 0) TextButton(onClick = onMore) { Text("+$more more", fontSize = 13.sp) }
+            FilledTonalIconButton(onClick = {
                 Notifier.copyToClipboard(ctx, "OTP", o.otp)
                 Toast.makeText(ctx, "Copied ${o.otp}", Toast.LENGTH_SHORT).show()
                 onCopy()
-            }) { Text("Copy", fontWeight = FontWeight.SemiBold) }
-            if (more > 0) TextButton(onClick = onMore) { Text("+$more more", fontSize = 13.sp) }
+            }) { Icon(Icons.Default.ContentCopy, "Copy OTP", Modifier.size(20.dp)) }
         }
         TimeBar(o.date, 10 * 60_000L, color = MaterialTheme.colorScheme.onPrimaryContainer)
       }
