@@ -162,6 +162,7 @@ import app.sift.sms.ui.common.Avatar
 import app.sift.sms.ui.common.CategoryChip
 import app.sift.sms.ui.common.Security
 import app.sift.sms.ui.common.formatTime
+import app.sift.sms.ui.common.TimeBar
 import app.sift.sms.ui.theme.Credit
 import app.sift.sms.ui.theme.Debit
 import app.sift.sms.ui.theme.UnreadDot
@@ -270,12 +271,13 @@ private fun SpamRow(count: Int, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun OtpStrip(o: OtpItem, onCopy: () -> Unit, onOpen: () -> Unit) {
+private fun OtpStrip(o: OtpItem, more: Int, onMore: () -> Unit, onCopy: () -> Unit, onOpen: () -> Unit) {
     val ctx = LocalContext.current
     Surface(
         onClick = onOpen, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
+      Column {
         Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Key, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.width(10.dp))
@@ -287,7 +289,10 @@ private fun OtpStrip(o: OtpItem, onCopy: () -> Unit, onOpen: () -> Unit) {
                 Toast.makeText(ctx, "Copied ${o.otp}", Toast.LENGTH_SHORT).show()
                 onCopy()
             }) { Text("Copy", fontWeight = FontWeight.SemiBold) }
+            if (more > 0) TextButton(onClick = onMore) { Text("+$more more", fontSize = 13.sp) }
         }
+        TimeBar(o.date, 10 * 60_000L, color = MaterialTheme.colorScheme.onPrimaryContainer)
+      }
     }
 }
 
@@ -456,7 +461,11 @@ private fun MessagesPage(
         val freshOtp = otps.firstOrNull()?.takeIf { System.currentTimeMillis() - it.date < 10 * 60_000L }
         var copiedOtp by rememberSaveable { mutableStateOf(-1L) }
         if (chatTab && freshOtp != null && copiedOtp != freshOtp.messageId) {
-            OtpStrip(freshOtp, onCopy = { copiedOtp = freshOtp.messageId }, onOpen = { PendingFocus.set(freshOtp.threadId, freshOtp.messageId); openThread(freshOtp.threadId) })
+            val more = otps.drop(1).count { System.currentTimeMillis() - it.date < 10 * 60_000L }
+            OtpStrip(
+                freshOtp, more, onMore = { scope.launch { pager.animateScrollToPage(MsgTab.OTP.ordinal) } },
+                onCopy = { copiedOtp = freshOtp.messageId }, onOpen = { PendingFocus.set(freshOtp.threadId, freshOtp.messageId); openThread(freshOtp.threadId) },
+            )
         }
         if (chatTab) {
             val tabList = when (curTab) {
@@ -722,12 +731,15 @@ private fun ConversationList(
         header?.let { h -> item(key = "header") { h() } }
         if (list.isEmpty()) item(key = "empty") { EmptyState(Art.CHATS, "All clear", "No conversations in this tab yet.") }
         items(list, key = { it.threadId }, contentType = { "chat" }) { c ->
+          // Rows slide/fade when chats are deleted, moved, pinned or marked read (built in, no extra library).
+          Column(Modifier.animateItem()) {
             if (swipeActions && selected.isEmpty()) SwipeRow(c, vm, swipeLeft, swipeRight, onSwipeMove, onSwipeDelete) {
                 ConversationRow(c, isSelected = false, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) })
             } else {
                 ConversationRow(c, isSelected = c.threadId in selected, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) })
             }
             HorizontalDivider(Modifier.padding(start = LocalListDensity.current.let { (20 + it.avatar + if (it.ordinal <= ListDensity.COMPACT.ordinal) 12 else 16).dp }, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+          }
         }
     }
 }
@@ -946,6 +958,7 @@ private fun OtpHero(o: OtpItem, now: Long, onOpen: () -> Unit, onDelete: () -> U
                     Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Delete")
                 }
             }
+            TimeBar(o.date, 10 * 60_000L, Modifier.padding(top = 14.dp), color = scheme.onPrimaryContainer)
         }
     }
 }
@@ -980,8 +993,9 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
                 modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp))
         }
         items(list, key = { it.messageId }, contentType = { "otp" }) { o ->
-            val fresh = System.currentTimeMillis() - o.date < 10 * 60_000L
+            val fresh = now - o.date < 10 * 60_000L // other OTPs from the last 10 min: tinted, with a countdown line
             val isSel = o.messageId in selected
+          Column(Modifier.background(if (fresh && !isSel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent)) {
             Row(
                 Modifier.fillMaxWidth()
                     .background(if (isSel) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
@@ -1017,7 +1031,9 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
                     Icon(Icons.Default.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Copy")
                 }
             }
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            if (fresh) TimeBar(o.date, 10 * 60_000L)
+            else HorizontalDivider(Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+          }
         }
       }
     }

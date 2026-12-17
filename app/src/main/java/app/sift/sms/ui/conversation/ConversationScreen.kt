@@ -116,6 +116,8 @@ import app.sift.sms.notify.Notifier
 import app.sift.sms.ui.ThreadViewModel
 import app.sift.sms.ui.common.Avatar
 import app.sift.sms.ui.common.formatTime
+import app.sift.sms.ui.common.TimeBar
+import androidx.compose.material3.Snackbar
 import app.sift.sms.ui.common.richText
 import app.sift.sms.ui.inbox.reminderIcon
 import app.sift.sms.work.Reminders
@@ -214,7 +216,20 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                val shownAt = remember(data) { System.currentTimeMillis() }
+                Snackbar(
+                    modifier = Modifier.padding(12.dp),
+                    action = data.visuals.actionLabel?.let { label -> { TextButton(onClick = { data.performAction() }) { Text(label) } } },
+                ) {
+                    Column {
+                        Text(data.visuals.message)
+                        if (data.visuals.actionLabel != null) TimeBar(shownAt, UNDO_MS, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.inversePrimary)
+                    }
+                }
+            }
+        },
         topBar = {
           if (selecting) {
             val allStarred = selMsgs.isNotEmpty() && selMsgs.all { it.id in starred }
@@ -241,11 +256,14 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                         selected = emptySet()
                         vm.deleteMany(ids) { batch ->
                             scope.launch {
-                                val res = snackbar.showSnackbar(
-                                    (if (n == 1) "Message moved to Bin" else "$n messages moved to Bin") +
-                                        if (hasMoney) " · no longer counted in Finance" else "",
-                                    actionLabel = if (batch != null) "Undo" else null, duration = SnackbarDuration.Short,
-                                )
+                                // Undo stays 6 s; the bar's line runs out with it (cancelling the wait dismisses the bar).
+                                val res = kotlinx.coroutines.withTimeoutOrNull(UNDO_MS) {
+                                    snackbar.showSnackbar(
+                                        (if (n == 1) "Message moved to Bin" else "$n messages moved to Bin") +
+                                            if (hasMoney) " · no longer counted in Finance" else "",
+                                        actionLabel = if (batch != null) "Undo" else null, duration = SnackbarDuration.Indefinite,
+                                    )
+                                }
                                 if (res == SnackbarResult.ActionPerformed && batch != null) vm.undoDelete(batch)
                             }
                         }
@@ -821,3 +839,5 @@ private fun PdfScopeDialog(onDismiss: () -> Unit, onPick: (Long?, Long?) -> Unit
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+private const val UNDO_MS = 6_000L

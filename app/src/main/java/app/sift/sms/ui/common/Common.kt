@@ -16,6 +16,8 @@ import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -177,5 +179,27 @@ private fun AnnotatedString.Builder.appendHighlighted(text: String, q: String?) 
         append(text.substring(i, j))
         withStyle(SpanStyle(fontWeight = FontWeight.Bold, background = HighlightBg, color = Color.Black)) { append(text.substring(j, j + q.length)) }
         i = j + q.length
+    }
+}
+
+/**
+ * Thin line that shrinks from right to left until [startMs] + [durationMs]: used for Undo bars and fresh OTPs.
+ * One animation per bar; it stops by itself when time runs out.
+ */
+@androidx.compose.runtime.Composable
+fun TimeBar(
+    startMs: Long, durationMs: Long, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
+    color: androidx.compose.ui.graphics.Color = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+) {
+    val left = { ((startMs + durationMs - System.currentTimeMillis()).toFloat() / durationMs).coerceIn(0f, 1f) }
+    val frac = androidx.compose.runtime.remember(startMs, durationMs) { androidx.compose.animation.core.Animatable(left()) }
+    androidx.compose.runtime.LaunchedEffect(startMs, durationMs) {
+        val ms = (frac.value * durationMs).toInt()
+        if (ms > 0) frac.animateTo(0f, androidx.compose.animation.core.tween(ms, easing = androidx.compose.animation.core.LinearEasing))
+    }
+    androidx.compose.foundation.layout.Box(modifier.fillMaxWidth().height(3.dp).background(color.copy(alpha = 0.18f))) {
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier.fillMaxWidth(frac.value).height(3.dp).background(color),
+        )
     }
 }
