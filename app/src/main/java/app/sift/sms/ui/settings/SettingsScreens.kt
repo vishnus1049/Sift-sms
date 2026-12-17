@@ -190,6 +190,8 @@ private val SAFE_POINTS = listOf(
     "Backups are yours" to "A backup is a file saved where you choose. You can protect it with a password.",
     "Only while it's your SMS app" to "If another app becomes your default SMS app, Sift stops reading messages until you switch back.",
     "Locks if you want" to "App lock, Finance lock, blocked screenshots and hidden lock-screen notifications are in Settings → Security.",
+    "Check it yourself" to "On Sift's Play Store page, open About this app → App permissions. Network access isn't listed, because Sift doesn't have it.",
+    "Questions?" to "Write to vstechlabs.apps@gmail.com. We read every message.",
 )
 
 private const val PRIVACY_URL = "https://vstechlabs-apps.github.io/sift/privacy.html"
