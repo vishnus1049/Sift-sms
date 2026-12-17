@@ -373,9 +373,9 @@ private fun MessagesPage(
     var otpSelected by remember { mutableStateOf(setOf<Long>()) }
     var otpDeleteIds by remember { mutableStateOf(emptySet<Long>()) }
 
-    val visible = conversations.filter { !it.archived && !(prefs.hideBlocked && it.blocked) }
+    val visible = conversations.filter { !it.archived && !(prefs.hideBlocked && it.isSpam) }
     val byTab = visible.groupBy { it.tab }
-    val spamCount = conversations.count { it.blocked && !it.archived }
+    val spamCount = conversations.count { it.isSpam && !it.archived }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     fun listFor(t: MsgTab): List<Conversation> = when (t) {
         MsgTab.PERSONAL -> byTab[InboxTab.PERSONAL]

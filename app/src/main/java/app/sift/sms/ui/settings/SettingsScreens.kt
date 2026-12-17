@@ -480,7 +480,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     value = PROMO_CLEAN[p.promoCleanDays] ?: "Off", onClick = { dialog = "promoClean" })
             }
             item {
-                FlatRow(Icons.Outlined.VisibilityOff, "Hide blocked messages", "Keep them in Spam & blocked only", checked = p.hideBlocked,
+                FlatRow(Icons.Outlined.VisibilityOff, "Hide spam & blocked", "Keep possible scams and blocked chats in Spam only", checked = p.hideBlocked,
                     onClick = { vm.updatePrefs { it.copy(hideBlocked = !it.hideBlocked) } })
             }
 
@@ -803,9 +803,21 @@ private fun RuleRow(title: String, value: String, action: String = "Remove", onA
 @Composable
 fun SpamScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> Unit) {
     val all by vm.conversations.collectAsStateWithLifecycle()
-    val spam = all.filter { it.blocked }
+    val spam = all.filter { it.isSpam && !it.archived }
+    var confirmAll by remember { mutableStateOf(false) }
+    if (confirmAll) AlertDialog(
+        onDismissRequest = { confirmAll = false },
+        title = { Text("Delete ${spam.size} conversation${if (spam.size > 1) "s" else ""}?") },
+        text = { Text("They'll be moved to Bin and can be restored for 30 days.") },
+        confirmButton = {
+            TextButton(onClick = { confirmAll = false; spam.forEach { vm.delete(it.threadId) } }) {
+                Text("Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmAll = false }) { Text("Cancel") } },
+    )
     LargeScaffold("Spam & blocked", onBack, actions = {
-        if (spam.isNotEmpty()) TextButton(onClick = { spam.forEach { vm.delete(it.threadId) } }) { Text("Delete all") }
+        if (spam.isNotEmpty()) TextButton(onClick = { confirmAll = true }) { Text("Delete all") }
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             if (spam.isEmpty()) item { EmptyState(Art.SPAM, "You're protected", "No spam or blocked messages right now.") }
@@ -820,8 +832,9 @@ fun SpamScreen(vm: MainViewModel, onBack: () -> Unit, openThread: (Long) -> Unit
                         Column(Modifier.weight(1f)) {
                             Text(c.title, style = MaterialTheme.typography.titleMedium)
                             Text(c.snippet, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(if (c.blocked) "Blocked" else "Possible scam", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                         }
-                        TextButton(onClick = { vm.unblock(c.address) }) { Text("Not spam") }
+                        TextButton(onClick = { vm.notSpam(c) }) { Text("Not spam") }
                     }
                     HorizontalDivider(Modifier.padding(start = 78.dp, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 }

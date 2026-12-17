@@ -301,7 +301,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val shown = _conversations.value.filter { it.tab == tab && it.unread > 0 }.map { it.threadId }.toSet()
         clearUnread(shown)
         val fresh = repo.conversations()
-        val ids = fresh.filter { it.tab == tab && it.unread > 0 && !it.archived && !(hideBlocked && it.blocked) }.map { it.threadId }
+        val ids = fresh.filter { it.tab == tab && it.unread > 0 && !it.archived && !(hideBlocked && it.isSpam) }.map { it.threadId }
         repo.markAllRead(ids + shown); refresh()
     }
 
@@ -321,6 +321,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unblock(address: String) = viewModelScope.launch {
         repo.unblockSender(address); refresh()
+    }
+
+    /** Spam screen "Not spam": unblocks if blocked, and stops scam flags for this sender. */
+    fun notSpam(c: Conversation) = viewModelScope.launch {
+        if (c.blocked) repo.unblockSender(c.address)
+        repo.markNotSpam(c.address); refresh()
     }
 
     fun moveTo(threadId: Long, tab: MessageClassifier.Tab) = viewModelScope.launch {
