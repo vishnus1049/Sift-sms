@@ -14,6 +14,8 @@ import androidx.work.workDataOf
 import app.sift.sms.classify.Extractors
 import app.sift.sms.classify.MessageClassifier
 import app.sift.sms.classify.MessageClassifier.Category
+import app.sift.sms.classify.Schedules
+import app.sift.sms.SmsRole
 import app.sift.sms.data.Reminder
 import app.sift.sms.notify.Notifier
 import app.sift.sms.sift
@@ -47,9 +49,31 @@ object Reminders {
         today: LocalDate = LocalDate.now(),
     ): Reminder? {
         val sender = MessageClassifier.parseSender(address)
+        val dao = context.sift.db.meta()
+        // On-call rotations (Datadog, PagerDuty, Opsgenie): PagerDuty texts from ordinary numbers, so before the business check.
+        Schedules.onCall(body, Instant.ofEpochMilli(receivedAt).atZone(ZoneId.systemDefault()))?.let { oc ->
+            if (!oc.at.isAfter(LocalDateTime.now())) return null
+            val day = oc.at.toLocalDate().toEpochDay()
+            val time = "%02d:%02d".format(oc.at.hour, oc.at.minute)
+            val endTag = if (oc.isEnd) "end" else null
+            // Several rotations starting at the same moment: one reminder listing them all.
+            val same = dao.openReminders().firstOrNull { it.kind == "ON_CALL" && it.dueEpochDay == day && it.time == time && it.seat == endTag }
+            if (same != null) {
+                val labels = (same.route.orEmpty().split(", ") + listOfNotNull(oc.label)).filter { it.isNotBlank() }.distinct()
+                val merged = same.copy(route = labels.joinToString(", ").ifEmpty { null })
+                if (merged != same) { dao.deleteReminder(same.smsId); dao.insertReminder(merged) }
+                return null
+            }
+            val r = Reminder(
+                smsId, threadId, address, "ON_CALL", if (oc.isEnd) "On-call ends" else "On-call",
+                null, null, day, null, null, time, oc.label, endTag, receivedAt, false,
+            )
+            if (dao.insertReminder(r) == -1L) return null
+            schedule(context, r)
+            return r
+        }
         if (sender.type != MessageClassifier.SenderType.BUSINESS) return null
         val result = MessageClassifier.classify(sender, body)
-        val dao = context.sift.db.meta()
         if (result.category == Category.OTP) return null
         // "tomorrow" / "in 3 days" count from the day the SMS arrived, not from today.
         val msgDay = Instant.ofEpochMilli(receivedAt).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -124,6 +148,34 @@ object Reminders {
             val r = Reminder(
                 smsId, threadId, address, "RECHARGE", "${rc.operator ?: sender.header?.let { prettyHeader(it) } ?: "Mobile"} recharge",
                 rc.amount, null, expiry.toEpochDay(), null, null, null, null, null, receivedAt, false,
+            )
+            if (dao.insertReminder(r) == -1L) return null
+            schedule(context, r)
+            return r
+        }
+
+        // Doctor / lab / service appointments: one reminder per booking; cancel and reschedule update it.
+        if (result.category != Category.PROMOTION) Schedules.appointment(body, msgDay)?.let { a ->
+            val mine = dao.openReminders().filter {
+                it.kind == "APPOINTMENT" && MessageClassifier.parseSender(it.address).header == sender.header &&
+                    (a.token == null || it.number == null || it.number == a.token)
+            }
+            when (a.status) {
+                Schedules.ApptStatus.CANCELLED -> {
+                    mine.filter { a.date == null || it.dueEpochDay == a.date.toEpochDay() }
+                        .forEach { cancel(context, it.smsId); dao.deleteReminder(it.smsId) }
+                    return null
+                }
+                Schedules.ApptStatus.RESCHEDULED -> mine.forEach { cancel(context, it.smsId); dao.deleteReminder(it.smsId) }
+                Schedules.ApptStatus.BOOKED -> if (mine.any { it.dueEpochDay == a.date?.toEpochDay() }) return null // same booking sent again
+            }
+            val date = a.date ?: return null
+            if (date.isBefore(today)) return null
+            val place = a.place ?: sender.header?.let { prettyHeader(it) }
+            val r = Reminder(
+                smsId, threadId, address, "APPOINTMENT", a.doctor ?: "Appointment",
+                null, null, date.toEpochDay(), null, a.token, a.time, listOfNotNull(a.department, place).joinToString(" · ").ifEmpty { null },
+                null, receivedAt, false,
             )
             if (dao.insertReminder(r) == -1L) return null
             schedule(context, r)
@@ -219,6 +271,11 @@ object Reminders {
             at(day, parseTime(r.time) ?: LocalTime.of(9, 0)) to "due",
         ) else if (r.isDelivery) listOf(
             at(day, LocalTime.of(8, 30)) to "day",
+        ) else if (r.isAppointment) listOfNotNull(
+            at(day.minusDays(1), LocalTime.of(20, 0)) to "eve",
+            parseTime(r.time)?.let { at(day, it).minus(2 * 3_600_000L) to "soon" } ?: (at(day, LocalTime.of(8, 0)) to "day"),
+        ) else if (r.isOnCall) listOfNotNull(
+            parseTime(r.time)?.let { at(day, it) to "start" },
         ) else {
             val dep = parseTime(r.time)
             listOfNotNull(
@@ -258,12 +315,27 @@ object Reminders {
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val smsId = inputData.getLong("smsId", -1)
+        // Paused (another app is the default SMS app): reminders come from SMS, so stay silent until Sift is default again.
+        if (!SmsRole.isDefault(applicationContext)) return Result.success()
         val r = applicationContext.sift.db.meta().reminder(smsId) ?: return Result.success()
         if (r.done) return Result.success()
         val day = r.dueEpochDay ?: return Result.success()
         val title: String
         val text: String
-        if (r.isAutopay) {
+        var publicTitle: String? = null
+        if (r.isOnCall) {
+            title = if (r.seat == "end") "On-call ends now" else "On-call starts now"
+            text = r.route ?: "Your rotation"
+            Notifier.showReminder(applicationContext, r, title, text)
+            applicationContext.sift.db.meta().setDone(r.smsId, true) // clears itself once the shift starts
+            return Result.success()
+        } else if (r.isAppointment) {
+            val tok = r.number?.let { "Token $it" }
+            title = "${r.title} ${Reminders.whenText(day)}" + (r.time?.let { " at $it" } ?: "")
+            text = listOfNotNull(r.route, tok).joinToString(" · ").ifEmpty { "Tap to view the message" }
+            // Appointments can reveal health details: the lock screen only says when and the token.
+            publicTitle = listOfNotNull("Appointment ${Reminders.whenText(day)}", tok).joinToString(" · ")
+        } else if (r.isAutopay) {
             title = "${r.route ?: "Autopay"} · ₹${r.amount} debits ${Reminders.whenText(day)}"
             text = listOfNotNull("Mandate (recurring payment)", r.number).joinToString(" · ")
         } else if (r.isCustom) {
@@ -282,7 +354,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             title = "${r.title} ${Reminders.whenText(day)}" + (r.time?.let { " at $it" } ?: "")
             text = listOfNotNull(r.route, r.seat?.let { "Seat $it" }, r.pnr?.let { "PNR $it" }).joinToString(" · ")
         }
-        Notifier.showReminder(applicationContext, r, title, text)
+        Notifier.showReminder(applicationContext, r, title, text, publicTitle)
         return Result.success()
     }
 }

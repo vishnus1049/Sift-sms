@@ -133,6 +133,12 @@ object Extractors {
     private val TRAIN_WORD = Regex("""\b(irctc|train|coach|berth|DOJ|TRN)\b""", RegexOption.IGNORE_CASE)
     private val IATA_STOP = setOf("PNR", "DOJ", "TRN", "OTP", "INR", "UPI", "SMS", "CNF", "RAC", "WL", "GST", "HRS", "DEP", "ARR")
 
+    /** Dates in the text, in the order they appear. */
+    fun datesIn(text: String, today: LocalDate): List<LocalDate> = allDates(text, today).sortedBy { it.start }.map { it.date }
+
+    /** First date that starts right after [regex] matched (within a few characters), e.g. "rescheduled to 18/12/2026". */
+    fun dateRightAfter(regex: Regex, text: String, today: LocalDate): LocalDate? = dateAfter(regex, text, today)
+
     private fun dateAfter(regex: Regex, text: String, today: LocalDate): LocalDate? {
         val m = regex.find(text) ?: return null
         return allDates(text.substring(m.range.last + 1), today).firstOrNull()?.takeIf { it.start <= 3 }?.date

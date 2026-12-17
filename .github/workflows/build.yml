@@ -54,7 +54,7 @@ jobs:
       # One GitHub Release per build on main, with the APK attached (works with Obtainium).
       - name: Publish GitHub Release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.DEV_KEYSTORE != ''
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.apk.outputs.version }}-b${{ github.run_number }}
           name: Sift ${{ steps.apk.outputs.version }} (build ${{ github.run_number }})
@@ -62,7 +62,7 @@ jobs:
           files: ${{ steps.apk.outputs.file }}
           make_latest: true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sift-debug-apk
           path: app/build/outputs/apk/debug/*.apk
@@ -88,7 +88,7 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew --no-daemon bundleRelease assembleRelease
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: env.SIGNING_STORE_FILE != ''
         with:
           name: sift-play-release

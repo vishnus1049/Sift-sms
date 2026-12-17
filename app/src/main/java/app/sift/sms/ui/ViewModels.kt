@@ -34,6 +34,7 @@ import app.sift.sms.data.ThreadOverride
 import app.sift.sms.data.normalizeAddress
 import app.sift.sms.notify.Notifier
 import app.sift.sms.sift
+import app.sift.sms.SmsRole
 import app.sift.sms.work.OtpCleanupWorker
 import app.sift.sms.work.Reminders
 import kotlinx.coroutines.Job
@@ -48,7 +49,8 @@ import kotlinx.coroutines.launch
 /** Re-runs [onChange] whenever the SMS/MMS provider changes. */
 private class ProviderWatcher(private val app: Application, callback: () -> Unit) {
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) = callback()
+        // Paused (not the default SMS app): don't re-read messages when another app changes them.
+        override fun onChange(selfChange: Boolean) { if (SmsRole.isDefault(app)) callback() }
     }
 
     init {
@@ -246,6 +248,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh() {
+        if (!SmsRole.isDefault(getApplication())) return // Play policy: no SMS reads while another app is default
         backfillReminders()
         job?.cancel()
         job = viewModelScope.launch {
@@ -447,12 +450,35 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
     }
 
     private fun load() {
+        if (!SmsRole.isDefault(getApplication())) return
         job?.cancel()
         job = viewModelScope.launch {
             delay(80)
             _messages.value = repo.messages(threadId)
             repo.markRead(threadId)
             Notifier.cancel(getApplication(), threadId)
+        }
+    }
+
+    private val _exporting = MutableStateFlow(false)
+    val exporting: StateFlow<Boolean> = _exporting.asStateFlow()
+
+    /** Saves the chat (or [ids] only, or messages between [fromMs] and [toMs]) as a PDF at [uri]. */
+    fun exportPdf(uri: Uri, title: String, fromMs: Long?, toMs: Long?, ids: Set<Long>?, done: (Result<Int>) -> Unit) {
+        if (_exporting.value) return
+        _exporting.value = true
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val all = repo.messages(threadId)
+                    val picked = all.filter { m ->
+                        (ids == null || m.id in ids) && (fromMs == null || m.date >= fromMs) && (toMs == null || m.date < toMs)
+                    }
+                    app.sift.sms.export.ChatPdf.write(getApplication(), uri, title, _address.value, picked)
+                }
+            }
+            _exporting.value = false
+            done(r)
         }
     }
 

@@ -7,3 +7,4 @@ HSPLapp/sift/sms/data/**->**(**)**
 HSPLapp/sift/sms/classify/**->**(**)**
 HSPLapp/sift/sms/notify/**->**(**)**
 Lapp/sift/sms/**;
+HSPLapp/sift/sms/SmsRole;->**(**)**

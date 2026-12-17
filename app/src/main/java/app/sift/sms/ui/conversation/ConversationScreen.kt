@@ -29,6 +29,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.telephony.SmsMessage
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -142,6 +144,25 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
     val canReply = address.isNotBlank() && vm.sender.type == MessageClassifier.SenderType.PERSONAL
     val chatSender = remember(address) { MessageClassifier.parseSender(address) }
     var renaming by remember { mutableStateOf(false) }
+    // Export chat as PDF: pick what to include, then where to save.
+    var pdfScope by remember { mutableStateOf(false) }
+    var pdfRange by remember { mutableStateOf<Triple<Long?, Long?, Set<Long>?>?>(null) }
+    val exporting by vm.exporting.collectAsStateWithLifecycle()
+    val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val r = pdfRange; pdfRange = null
+        if (uri != null && r != null) {
+            Toast.makeText(ctx, "Saving PDF…", Toast.LENGTH_SHORT).show()
+            vm.exportPdf(uri, title, r.first, r.second, r.third) { res ->
+                Toast.makeText(ctx, res.fold({ "PDF saved · $it page${if (it == 1) "" else "s"}" }, { "Couldn't save the PDF" }), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    fun startPdf(from: Long?, to: Long?, ids: Set<Long>?) {
+        pdfRange = Triple(from, to, ids)
+        val safe = title.replace(Regex("""[^\p{L}\p{N} ._-]"""), "").trim().ifEmpty { "chat" }.take(40)
+        pdfLauncher.launch("Sift chat - $safe - ${java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.ENGLISH).format(java.util.Date())}.pdf")
+    }
+    if (pdfScope) PdfScopeDialog(onDismiss = { pdfScope = false }) { from, to -> pdfScope = false; startPdf(from, to, null) }
     if (renaming) {
         var text by remember { mutableStateOf(vm.customSenderName() ?: title) }
         AlertDialog(
@@ -212,6 +233,9 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                         IconButton(onClick = { selMenu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = selMenu, onDismissRequest = { selMenu = false }, shape = RoundedCornerShape(16.dp)) {
                             DropdownMenuItem(text = { Text("Select all") }, onClick = { selMenu = false; selected = messages.map { it.id }.toSet() })
+                            DropdownMenuItem(text = { Text("Export as PDF") }, enabled = !exporting, onClick = {
+                                selMenu = false; val ids = selected; selected = emptySet(); startPdf(null, null, ids)
+                            })
                             DropdownMenuItem(text = { Text("Share") }, onClick = {
                                 selMenu = false
                                 val text = selMsgs.sortedBy { it.date }.joinToString("\n\n") { it.body }
@@ -258,6 +282,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                                 menu = false; vm.setMuted(!isMuted)
                                 Toast.makeText(ctx, if (isMuted) "Notifications on" else "Muted. Messages still arrive, silently.", Toast.LENGTH_SHORT).show()
                             })
+                            DropdownMenuItem(text = { Text("Export chat as PDF") }, enabled = !exporting, onClick = { menu = false; pdfScope = true })
                             if (!canReply && address.isNotBlank()) DropdownMenuItem(text = { Text("Rename sender") }, onClick = { menu = false; renaming = true })
                             DropdownMenuItem(text = { Text("Block sender") }, onClick = {
                                 menu = false; vm.block(); Toast.makeText(ctx, "Blocked", Toast.LENGTH_SHORT).show(); onBack()
@@ -720,4 +745,58 @@ private fun MmsImage(uri: Uri) {
             contentScale = ContentScale.Crop,
         )
     }
+}
+
+
+/** What to put in the PDF: whole chat, a recent period, or a custom date range. */
+@Composable
+private fun PdfScopeDialog(onDismiss: () -> Unit, onPick: (Long?, Long?) -> Unit) {
+    var custom by remember { mutableStateOf(false) }
+    val day = 86_400_000L
+    val now = System.currentTimeMillis()
+    if (custom) {
+        val state = androidx.compose.material3.rememberDateRangePickerState()
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = {
+                TextButton(
+                    enabled = state.selectedStartDateMillis != null,
+                    onClick = {
+                        val start = state.selectedStartDateMillis ?: return@TextButton
+                        // The picker gives UTC midnights; cover the whole local days.
+                        val zone = java.util.TimeZone.getDefault()
+                        val from = start - zone.getOffset(start)
+                        val endDay = state.selectedEndDateMillis ?: start
+                        onPick(from, endDay - zone.getOffset(endDay) + day)
+                    },
+                ) { Text("Export") }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        ) {
+            androidx.compose.material3.DateRangePicker(state, Modifier.weight(1f), title = { Text("Choose dates", Modifier.padding(start = 24.dp, top = 16.dp)) })
+        }
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Export chat as PDF") },
+        text = {
+            Column {
+                listOf<Pair<String, () -> Unit>>(
+                    "Whole chat" to { onPick(null, null) },
+                    "Last 30 days" to { onPick(now - 30 * day, null) },
+                    "Last 6 months" to { onPick(now - 183 * day, null) },
+                    "Choose dates…" to { custom = true },
+                ).forEach { (label, action) ->
+                    TextButton(onClick = action, modifier = Modifier.fillMaxWidth()) { Text(label, Modifier.fillMaxWidth()) }
+                }
+                Text(
+                    "Saved where you choose. Photos show as [Photo]. To export only some messages, long-press them and use ⋮ → Export as PDF.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

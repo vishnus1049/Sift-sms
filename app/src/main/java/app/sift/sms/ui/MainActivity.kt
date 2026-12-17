@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.padding
@@ -59,6 +60,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.sift.sms.sift
+import app.sift.sms.SmsRole
 import app.sift.sms.ui.conversation.ConversationScreen
 import app.sift.sms.ui.inbox.BinScreen
 import app.sift.sms.ui.inbox.AccountScreen
@@ -91,6 +93,8 @@ class MainActivity : FragmentActivity() {
     private val pendingRoute = MutableStateFlow<String?>(null)
     private var isDefault by mutableStateOf(false)
     private var roleStatus by mutableStateOf<String?>(null)
+    /** Sift was the default SMS app before: when it isn't now, show "paused", not the first-run welcome. */
+    private var setupDone by mutableStateOf(false)
 
     private val permissions = buildList {
         add(Manifest.permission.READ_SMS); add(Manifest.permission.SEND_SMS); add(Manifest.permission.RECEIVE_SMS)
@@ -138,7 +142,9 @@ class MainActivity : FragmentActivity() {
                 CrashDialog()
                 Surface(Modifier.fillMaxSize()) {
                     if (isDefault && prefs.appLock && !appUnlocked) AppLockScreen { unlockApp() }
-                    else if (isDefault) SiftNavHost(pendingRoute) else Onboarding(roleStatus, ::requestDefault, ::openDefaultAppsSettings)
+                    else if (isDefault) SiftNavHost(pendingRoute)
+                    else if (setupDone) PausedScreen(roleStatus, ::requestDefault, ::openDefaultAppsSettings)
+                    else Onboarding(roleStatus, ::requestDefault, ::openDefaultAppsSettings)
                 }
             }
         }
@@ -154,7 +160,8 @@ class MainActivity : FragmentActivity() {
     private var stoppedAt = 0L
 
     private fun relock() {
-        mainVm.financeUnlocked.value = false
+        // Touching the ViewModel creates it (and it reads SMS): only while Sift is the default app.
+        if (isDefault) mainVm.financeUnlocked.value = false
         if (sift.settings.current.appLock) appUnlocked = false
     }
 
@@ -201,6 +208,8 @@ class MainActivity : FragmentActivity() {
         val roleHeld = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_SMS) == true
         val nowDefault = roleHeld || Telephony.Sms.getDefaultSmsPackage(this) == packageName
+        if (nowDefault) SmsRole.markSetupDone(this)
+        setupDone = SmsRole.setupDone(this)
         if (nowDefault && !isDefault) {
             isDefault = true
             roleStatus = null
@@ -333,6 +342,47 @@ private fun SiftNavHost(pendingRoute: MutableStateFlow<String?>) {
         composable("rules") { MessageRulesScreen(mainVm, onBack = { nav.safePop(it) }) }
         composable("spam") { SpamScreen(mainVm, onBack = { nav.safePop(it) }, openThread = open) }
         composable("upcoming") { UpcomingScreen(mainVm, onBack = { nav.safePop(it) }, openThread = open) }
+    }
+}
+
+@Composable
+private fun PausedScreen(status: String?, onSetDefault: () -> Unit, onOpenSettings: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 48.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.Default.PauseCircle, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.size(24.dp))
+        Text("Sift is paused", style = MaterialTheme.typography.displaySmall)
+        Spacer(Modifier.size(16.dp))
+        Text(
+            "Another app is your default SMS app, so Sift has stopped reading messages and won't send notifications.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Spacer(Modifier.size(12.dp))
+        Text(
+            "Nothing is lost: your settings, rules and reminders are kept. Set Sift as default again and new messages " +
+                "are sorted and Finance and Reminders catch up.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.size(32.dp))
+        Button(onClick = onSetDefault, Modifier.fillMaxWidth().height(56.dp)) { Text("Set as default SMS app") }
+        Spacer(Modifier.size(10.dp))
+        OutlinedButton(onClick = onOpenSettings, Modifier.fillMaxWidth().height(56.dp)) { Text("Choose in Settings → Default apps") }
+        if (status != null) {
+            Spacer(Modifier.size(16.dp))
+            Text(status, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+        Spacer(Modifier.size(24.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.TextButton(onClick = {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://vstechlabs-apps.github.io/Sift-sms/privacy.html"))) }
+            }) { Text("Privacy policy") }
+            androidx.compose.material3.TextButton(onClick = {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:vstechlabs.apps@gmail.com"))) }
+            }) { Text("Contact") }
+        }
     }
 }
 

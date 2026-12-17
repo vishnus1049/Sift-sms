@@ -3,6 +3,8 @@
 package app.sift.sms.ui.inbox
 
 import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +79,8 @@ fun reminderIcon(kind: String): ImageVector = when (kind) {
     "DATA" -> Icons.Default.DataUsage
     "CUSTOM" -> Icons.Default.Alarm
     "AUTOPAY" -> Icons.Default.Autorenew
+    "APPOINTMENT" -> Icons.Default.EventAvailable
+    "ON_CALL" -> Icons.Default.SupportAgent
     else -> Icons.AutoMirrored.Filled.ReceiptLong
 }
 
@@ -107,6 +111,8 @@ fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifi
     val autopays = upcoming.filter { it.isAutopay }
     val deliveries = upcoming.filter { it.isDelivery }
     val trips = upcoming.filter { it.isTrip }
+    val appointments = upcoming.filter { it.isAppointment }
+    val onCall = upcoming.filter { it.isOnCall }
     val showUpcoming = history != true
     val showPast = history != false
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
@@ -114,10 +120,10 @@ fun UpcomingList(vm: MainViewModel, openThread: (Long) -> Unit, modifier: Modifi
             if (upcoming.isEmpty()) item {
                 EmptyState(
                     Art.REMINDERS, "Nothing coming up",
-                    "Bill due dates, recharge expiry, deliveries and trips from your SMS appear here automatically. Tap + to add your own.",
+                    "Bill due dates, recharge expiry, deliveries, trips, appointments and on-call shifts from your SMS appear here automatically. Tap + to add your own.",
                 )
             }
-            listOf("My reminders" to mine, "Autopay & subscriptions" to autopays, "Bills & recharges" to bills, "Deliveries" to deliveries, "Trips" to trips)
+            listOf("My reminders" to mine, "On-call" to onCall, "Appointments" to appointments, "Autopay & subscriptions" to autopays, "Bills & recharges" to bills, "Deliveries" to deliveries, "Trips" to trips)
                 .filter { it.second.isNotEmpty() }.forEach { (label, list) ->
                     item(key = "s$label") { SectionLabel(label) }
                     itemsIndexed(list, key = { _, r -> r.smsId }) { i, r -> ReminderRow(r, i, list.size, vm, openThread) }
@@ -210,6 +216,7 @@ internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel,
                 else if (r.isBill) "Due $pretty (${Reminders.whenText(d)})"
                 else if (r.isRecharge) "Validity ends $pretty (${Reminders.whenText(d)})"
                 else if (r.isDelivery) "${r.minDue ?: "Arriving"} · arriving ${Reminders.whenText(d)}"
+                else if (r.isOnCall) "${if (r.seat == "end") "Ends" else "Starts"} ${Reminders.whenText(d)}${r.time?.let { " at $it" } ?: ""}"
                 else "$pretty${r.time?.let { " · $it" } ?: ""} (${Reminders.whenText(d)})"
             }.orEmpty()
             Text(dateLine, fontSize = 13.sp, color = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (urgent) FontWeight.SemiBold else FontWeight.Normal)
@@ -218,6 +225,8 @@ internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel,
             else if (r.isCustom) r.route
             else if (r.isAutopay) listOfNotNull("Mandate (recurring payment)", r.number).joinToString(" · ")
             else if (r.isDelivery) listOfNotNull(r.route, r.number?.let { "Order $it" }).joinToString(" · ").ifEmpty { null }
+            else if (r.isAppointment) listOfNotNull(r.route, r.number?.let { "Token $it" }).joinToString(" · ").ifEmpty { null }
+            else if (r.isOnCall) r.route
             else listOfNotNull(r.route, r.seat?.let { "Seat $it" }, r.pnr?.let { "PNR $it" }).joinToString(" · ").ifEmpty { null }
             extra?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }

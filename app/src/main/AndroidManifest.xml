@@ -157,6 +157,12 @@
         </receiver>
 
         <receiver android:name=".receiver.SmsStatusReceiver" android:exported="false" />
+        <!-- Sent by the system when the default SMS app changes: Sift pauses / resumes. -->
+        <receiver android:name=".receiver.DefaultSmsChangedReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.provider.action.DEFAULT_SMS_PACKAGE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".mms.MmsDownloadedReceiver" android:exported="false" />
 
         <!-- Lets the system MMS service write downloaded MMS PDUs into our cache. -->

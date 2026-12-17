@@ -355,14 +355,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
     val p by vm.prefs.collectAsStateWithLifecycle()
     val backup by vm.backup.collectAsStateWithLifecycle()
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
-    var isDefault by remember { mutableStateOf(true) }
     val sims = remember { ctx.sift.repo.sims() }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        isDefault = if (Build.VERSION.SDK_INT >= 29) ctx.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_SMS) == true
-        else Telephony.Sms.getDefaultSmsPackage(ctx) == ctx.packageName
-    }
 
     // Backup: choose Standard or Encrypted, then where to save. Restore asks for the password only when needed.
     var backupPassword by remember { mutableStateOf<CharArray?>(null) }
@@ -433,16 +427,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 40.dp)) {
-            if (tab == 0) item {
-                FlatRow(
-                    Icons.Outlined.Flag, "App status",
-                    value = if (isDefault) "Default SMS app" else "Tap to make default SMS app",
-                    onClick = {
-                        if (!isDefault) ctx.startActivity(Intent(SysSettings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
-                    },
-                )
-            }
-
+        // (No "App status" row: when Sift isn't the default SMS app, the whole app shows the "paused" screen.)
             if (tab == 0) {
             item { SectionHeader("Appearance") }
             item { FlatRow(Icons.Outlined.Palette, "Theme", value = THEME_LABELS[p.theme]?.substringBefore(" (") ?: "Midnight", onClick = { dialog = "theme" }) }

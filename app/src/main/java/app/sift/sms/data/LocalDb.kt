@@ -73,6 +73,10 @@ data class Reminder(
     val isCustom: Boolean get() = kind == "CUSTOM"
     /** Autopay / e-mandate debit announced in advance. [route] = merchant, [number] = which bank(s). */
     val isAutopay: Boolean get() = kind == "AUTOPAY"
+    /** Doctor / lab / service booking. [number] = token, [route] = department · place, [time] = "HH:mm". */
+    val isAppointment: Boolean get() = kind == "APPOINTMENT"
+    /** On-call rotation start (or end when [seat] == "end"). [route] = rotation names, [time] = "HH:mm" local. */
+    val isOnCall: Boolean get() = kind == "ON_CALL"
 }
 
 /** A deleted SMS kept for [BIN_DAYS] days so it can be restored. [batch] groups one delete action (e.g. a whole chat). */

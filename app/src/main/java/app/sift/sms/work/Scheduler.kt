@@ -52,6 +52,8 @@ object Scheduler {
     }
 
     suspend fun sendNow(context: Context, id: Long) {
+        // Paused (another app is the default SMS app): keep it in the list; it's re-armed when Sift is default again.
+        if (!app.sift.sms.SmsRole.isDefault(context)) return
         val db = context.sift.db.meta()
         val s = db.scheduled(id) ?: return
         disarm(context, id)
@@ -60,9 +62,16 @@ object Scheduler {
     }
 
     /** After a reboot or app update, alarms are gone: arm them again (overdue ones go out now). */
-    suspend fun rearmAll(context: Context) {
+    suspend fun rearmAll(context: Context, maxLateMs: Long? = null) {
         val now = System.currentTimeMillis()
-        context.sift.db.meta().allScheduled().forEach { s -> if (s.sendAt <= now) sendNow(context, s.id) else arm(context, s) }
+        context.sift.db.meta().allScheduled().forEach { s ->
+            when {
+                s.sendAt > now -> arm(context, s)
+                // After a pause, a message that's much later than planned isn't sent on its own: it stays listed.
+                maxLateMs != null && now - s.sendAt > maxLateMs -> {}
+                else -> sendNow(context, s.id)
+            }
+        }
     }
 }
 

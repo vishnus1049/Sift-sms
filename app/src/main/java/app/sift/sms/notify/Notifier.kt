@@ -419,7 +419,7 @@ object Notifier {
     private fun inr(v: Double): String =
         java.text.NumberFormat.getCurrencyInstance(java.util.Locale("en", "IN")).apply { maximumFractionDigits = 2; minimumFractionDigits = 0 }.format(v)
 
-    fun showReminder(context: Context, r: Reminder, title: String, text: String) {
+    fun showReminder(context: Context, r: Reminder, title: String, text: String, publicTitle: String? = null) {
         if (!canNotify(context)) return
         val id = (r.smsId % Int.MAX_VALUE).toInt() + 50_000
         val done = PendingIntent.getBroadcast(
@@ -438,9 +438,40 @@ object Notifier {
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .addAction(0, if (r.isBill) "Mark paid" else if (r.isRecharge) "Recharged" else "Done", done)
+        if (publicTitle != null) {
+            b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            b.setPublicVersion(
+                NotificationCompat.Builder(context, CH_REMINDER).setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle(publicTitle).setCategory(NotificationCompat.CATEGORY_REMINDER).build(),
+            )
+        }
         @Suppress("MissingPermission")
         NotificationManagerCompat.from(context).notify(id, b.build())
     }
+
+    private const val PAUSED_ID = 90_001
+
+    /** Shown once when another app becomes the default SMS app. Contains no message data. */
+    fun showPaused(context: Context) {
+        if (!canNotify(context)) return
+        val open = PendingIntent.getActivity(
+            context, PAUSED_ID,
+            Intent(context, app.sift.sms.ui.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val b = NotificationCompat.Builder(context, CH_SYSTEM)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Sift is paused")
+            .setContentText("Another app is your default SMS app. Tap to set Sift as default again.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(
+                "Another app is your default SMS app, so Sift stopped reading messages and sending reminders. Nothing is lost. Tap to set Sift as default again."))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+        @Suppress("MissingPermission")
+        NotificationManagerCompat.from(context).notify(PAUSED_ID, b.build())
+    }
+
+    fun cancelPaused(context: Context) = NotificationManagerCompat.from(context).cancel(PAUSED_ID)
 
     fun showMmsFailed(context: Context, id: Int, from: String, retry: PendingIntent) {
         if (!canNotify(context)) return
