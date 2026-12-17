@@ -275,7 +275,7 @@ private fun FlatRow(
 }
 
 private val LOCK_DELAYS = linkedMapOf(0 to "Immediately", 30 to "After 30 seconds", 60 to "After 1 minute", 300 to "After 5 minutes")
-private val LOCK_HIDE = linkedMapOf("OTP" to "OTPs only", "ALL" to "All messages", "OFF" to "Nothing (show everything)")
+private val LOCK_HIDE = linkedMapOf("OTP" to "Hide OTP codes", "ALL" to "Hide all message text", "OFF" to "Show everything")
 
 private val PROMO_CLEAN = linkedMapOf(0 to "Off", 7 to "7 days", 15 to "15 days", 30 to "30 days")
 
@@ -472,18 +472,18 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                 FlatRow(Icons.Outlined.ViewAgenda, "Display density", "How many chats fit on the screen",
                     value = ListDensity.of(p.density).label, onClick = { dialog = "density" })
             }
-            item { FlatRow(Icons.Outlined.Apps, "App icon", value = AppIcon.current(ctx).label, onClick = { dialog = "icon" }) }
+            item { FlatRow(Icons.Outlined.Apps, "App icon", "Icon on your home screen", value = AppIcon.current(ctx).label, onClick = { dialog = "icon" }) }
             item { SectionHeader("Navigation") }
             item {
                 FlatRow(
-                    Icons.Outlined.SwapHoriz, "Change tabs on swipe", "Swipe between tabs in Messages, Finance and Reminders. Turn off to use swipe actions on chats",
+                    Icons.Outlined.SwapHoriz, "Swipe to change tabs", "Turn off to swipe chats for quick actions instead",
                     checked = p.swipeMode == "TABS",
                     onClick = { vm.updatePrefs { it.copy(swipeMode = if (it.swipeMode == "TABS") "ACTIONS" else "TABS") } },
                 )
             }
             if (p.swipeMode != "TABS") {
-                item { FlatRow(Icons.Outlined.SwapHoriz, "Left swipe", value = SWIPE_LABELS[p.swipeLeft], onClick = { dialog = "swipeLeft" }) }
-                item { FlatRow(Icons.Outlined.SwapHoriz, "Right swipe", value = SWIPE_LABELS[p.swipeRight], onClick = { dialog = "swipeRight" }) }
+                item { FlatRow(Icons.Outlined.SwapHoriz, "Swipe a chat left", value = SWIPE_LABELS[p.swipeLeft], onClick = { dialog = "swipeLeft" }) }
+                item { FlatRow(Icons.Outlined.SwapHoriz, "Swipe a chat right", value = SWIPE_LABELS[p.swipeRight], onClick = { dialog = "swipeRight" }) }
             }
 
             }
@@ -491,7 +491,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             item { SectionHeader("Messages") }
             item {
                 FlatRow(
-                    Icons.Outlined.SimCard, "Default SIM",
+                    Icons.Outlined.SimCard, "Send from SIM",
                     value = sims.firstOrNull { it.subId == p.defaultSubId }?.label ?: "Phone default",
                     onClick = { dialog = "sim" },
                 )
@@ -505,11 +505,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
             item { FlatRow(Icons.Outlined.Rule, "Message rules", "Senders moved to a tab, blocked senders and words", onClick = openRules) }
             item {
-                FlatRow(Icons.Outlined.DeleteSweep, "Clean up old promotions", "Move offers & marketing SMS to Bin after",
+                FlatRow(Icons.Outlined.DeleteSweep, "Clean up old promotions", "Moves old offer SMS to Bin. Bank, bill and OTP messages are kept",
                     value = PROMO_CLEAN[p.promoCleanDays] ?: "Off", onClick = { dialog = "promoClean" })
             }
             item {
-                FlatRow(Icons.Outlined.VisibilityOff, "Hide spam & blocked", "Keep possible scams and blocked chats in Spam only", checked = p.hideBlocked,
+                FlatRow(Icons.Outlined.VisibilityOff, "Hide spam from tabs", "Possible scams and blocked chats show only in Spam & blocked", checked = p.hideBlocked,
                     onClick = { vm.updatePrefs { it.copy(hideBlocked = !it.hideBlocked) } })
             }
 
@@ -521,7 +521,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     onClick = { vm.updatePrefs { it.copy(otpAutoCopy = !it.otpAutoCopy) } })
             }
             item {
-                FlatRow(Icons.Outlined.DeleteSweep, "Auto-delete old OTPs", "Starred OTPs are kept", checked = p.otpAutoDelete,
+                FlatRow(Icons.Outlined.DeleteSweep, "Auto-delete old OTPs", "Deleted for good, not moved to Bin. Starred OTPs are kept", checked = p.otpAutoDelete,
                     onClick = { vm.updatePrefs { it.copy(otpAutoDelete = !it.otpAutoDelete) } })
             }
             if (p.otpAutoDelete) item {
@@ -540,7 +540,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     onClick = { vm.updatePrefs { it.copy(silentPromotions = !it.silentPromotions) } })
             }
             item {
-                FlatRow(Icons.Outlined.Notifications, "Notifications", "Sound and vibration for each category", onClick = {
+                FlatRow(Icons.Outlined.Notifications, "Notification sounds", "Sound and vibration for each kind of message (Android settings)", onClick = {
                     ctx.startActivity(Intent(SysSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(SysSettings.EXTRA_APP_PACKAGE, ctx.packageName))
                 })
             }
@@ -557,7 +557,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                 })
             }
             if (p.appLock || p.financeLock) item {
-                FlatRow(Icons.Outlined.Timer, "Auto-lock after leaving Sift", "How long before it asks again",
+                FlatRow(Icons.Outlined.Timer, "Lock again after", "How long Sift can stay in the background before App lock or Finance lock asks again",
                     value = LOCK_DELAYS[p.lockDelaySec] ?: "Immediately", onClick = { dialog = "lockDelay" })
             }
             if (!p.appLock) item {
@@ -575,14 +575,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             }
             item {
                 FlatRow(Icons.Outlined.VisibilityOff, "Hide on lock screen", "What notifications show before you unlock",
-                    value = LOCK_HIDE[p.lockScreenHide] ?: "OTPs only", onClick = { dialog = "lockHide" })
+                    value = LOCK_HIDE[p.lockScreenHide] ?: "Hide OTP codes", onClick = { dialog = "lockHide" })
             }
             item {
-                FlatRow(Icons.Outlined.GppMaybe, "Scam link guard", "Warn about scam SMS, disable their links and block APK files",
+                FlatRow(Icons.Outlined.GppMaybe, "Scam protection", "Flags possible scams, moves them to Spam, disables their links and blocks APK files",
                     checked = p.scamGuard, onClick = { vm.updatePrefs { it.copy(scamGuard = !it.scamGuard) } })
             }
             if (p.scamGuard) item {
-                FlatRow(Icons.Outlined.Shield, "Silence & block clear scams", "Possible scams already go to Spam. This also blocks the number and skips the notification for the clearest ones",
+                FlatRow(Icons.Outlined.Shield, "Silence & block clear scams", "For the clearest scams, also block the number and skip the notification",
                     checked = p.autoBlockScams, onClick = { vm.updatePrefs { it.copy(autoBlockScams = !it.autoBlockScams) } })
             }
             item {
@@ -595,17 +595,17 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             item { SectionHeader("Backup & restore") }
             item { BackupNotice() }
             item {
-                FlatRow(Icons.Outlined.CloudUpload, "Back up messages", "Standard or password-protected, saved on this phone", onClick = { askBackupKind = true })
+                FlatRow(Icons.Outlined.CloudUpload, "Back up messages", "Saved as a file where you choose. Password protection is optional", onClick = { askBackupKind = true })
             }
             item {
-                FlatRow(Icons.Outlined.CloudDownload, "Restore from file", "Sift (incl. encrypted) or “SMS Backup & Restore” files; duplicates are skipped",
+                FlatRow(Icons.Outlined.CloudDownload, "Restore from file", "Sift backups (with or without a password) or “SMS Backup & Restore” files. Duplicates are skipped",
                     onClick = {
                         runCatching { importLauncher.launch(arrayOf("text/xml", "application/xml", "*/*")) }
                             .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
                     })
             }
             item {
-                FlatRow(Icons.Outlined.TableChart, "Export messages as CSV", "Read-only copy for Excel or Sheets (can't be restored)", onClick = {
+                FlatRow(Icons.Outlined.TableChart, "Export messages as CSV", "A copy to open in Excel or Sheets. It can't be restored into Sift", onClick = {
                     runCatching { csvLauncher.launch("sift-messages-" + stamp() + ".csv") }
                         .onFailure { Toast.makeText(ctx, "Couldn't open the file picker: ${it.message}", Toast.LENGTH_LONG).show() }
                 })
@@ -685,7 +685,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             ListDensity.of(p.density).name, { k -> vm.updatePrefs { it.copy(density = k) } }, { dialog = null },
         )
         "lockDelay" -> ChoiceDialog(
-            "Auto-lock after leaving Sift", LOCK_DELAYS.entries.map { it.key.toString() to it.value },
+            "Lock again after", LOCK_DELAYS.entries.map { it.key.toString() to it.value },
             p.lockDelaySec.toString(), { k -> vm.updatePrefs { it.copy(lockDelaySec = k.toInt()) } }, { dialog = null },
         )
         "lockHide" -> ChoiceDialog(
