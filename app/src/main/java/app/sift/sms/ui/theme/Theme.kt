@@ -45,6 +45,12 @@ private val PALETTES = mapOf(
     "PLUM" to Palette(0xFF9B2F6A, 0xFFFFFFFF, 0xFFFFD8EA, 0xFF3B0022, 0xFFFF8FB8, 0xFF4A0A2C, 0xFF5E1F4A, 0xFFFFD8EA, 0xFF6A2A90, 0xFF6A2A90),
     "SLATE" to Palette(0xFF3A4654, 0xFFFFFFFF, 0xFFDCE3EC, 0xFF141C25, 0xFF9FB4CC, 0xFF14202E, 0xFF34404E, 0xFFDCE3EC, 0xFF4A5868, 0xFF4A5868),
     "SNOW" to Palette(0xFF1E2348, 0xFFFFFFFF, 0xFFE3E6F5, 0xFF0E1230, 0xFFAAB4F0, 0xFF141A40, 0xFF2E3460, 0xFFE3E6F5, 0L, 0L),
+    // Theme-only (no matching icon). Onyx is always dark: its light values are never used.
+    "ONYX" to Palette(0xFF4D9FFF, 0xFF001B3D, 0xFF0F2A4D, 0xFFD6E6FF, 0xFF4D9FFF, 0xFF001B3D, 0xFF0F2A4D, 0xFFD6E6FF, 0xFF0A1A33, 0xFF0A1A33),
+    "CYAN" to Palette(0xFF00838F, 0xFFFFFFFF, 0xFFB2EBF2, 0xFF002024, 0xFF4DD0E1, 0xFF00363D, 0xFF004F58, 0xFFB2EBF2, 0xFF006064, 0xFF00ACC1),
+    "TEAL" to Palette(0xFF00695C, 0xFFFFFFFF, 0xFFA7F3E4, 0xFF00201B, 0xFF4FDBC2, 0xFF00382F, 0xFF005046, 0xFFA7F3E4, 0xFF004D42, 0xFF00695C),
+    "RUBY" to Palette(0xFFB3123A, 0xFFFFFFFF, 0xFFFFD9DF, 0xFF40000F, 0xFFFF8A9F, 0xFF5C0018, 0xFF8A1030, 0xFFFFD9DF, 0xFF5C0A1E, 0xFFB3123A),
+    "MAGENTA" to Palette(0xFFA0127A, 0xFFFFFFFF, 0xFFFFD7EE, 0xFF3D0029, 0xFFFF85D0, 0xFF5C0040, 0xFF7E1060, 0xFFFFD7EE, 0xFF5A0E44, 0xFFC2189B),
     "MONO" to Palette(0xFF1A1A1A, 0xFFFFFFFF, 0xFFE6E6E6, 0xFF111111, 0xFFE6E6E6, 0xFF111111, 0xFF333333, 0xFFEEEEEE, 0L, 0L),
 )
 
@@ -121,9 +127,9 @@ private fun typography(): Typography {
 
 val THEME_LABELS = linkedMapOf(
     "SYSTEM" to "Material You",
-    "MIDNIGHT" to "Midnight", "OCEAN" to "Ocean", "MINT" to "Mint", "LAVENDER" to "Lavender",
-    "GOLD" to "Gold", "ROSE" to "Rose", "SKY" to "Sky", "PEACH" to "Peach",
-    "PLUM" to "Plum", "SLATE" to "Slate", "SNOW" to "Snow", "MONO" to "Mono",
+    "MIDNIGHT" to "Midnight", "ONYX" to "Onyx (always dark)", "OCEAN" to "Ocean", "SKY" to "Sky", "CYAN" to "Cyan",
+    "TEAL" to "Teal", "MINT" to "Mint", "GOLD" to "Gold", "PEACH" to "Peach", "ROSE" to "Rose", "RUBY" to "Ruby",
+    "MAGENTA" to "Magenta", "PLUM" to "Plum", "LAVENDER" to "Lavender", "SLATE" to "Slate", "SNOW" to "Snow", "MONO" to "Mono",
 )
 
 /** Gradient shown in the theme picker: the matching icon's background and accent. */
@@ -141,10 +147,15 @@ val THEME_SWATCHES: Map<String, List<Color>> = mapOf(
     "SLATE" to listOf(Color(0xFFECEFF3), Color(0xFF2F3640)),
     "SNOW" to listOf(Color(0xFFFFFFFF), Color(0xFF1E2348)),
     "MONO" to listOf(Color(0xFF000000), Color(0xFFBDBDBD)),
+    "ONYX" to listOf(Color(0xFF000000), Color(0xFF4D9FFF)),
+    "CYAN" to listOf(Color(0xFFE0F7FA), Color(0xFF00838F)),
+    "TEAL" to listOf(Color(0xFFA7F3E4), Color(0xFF00695C)),
+    "RUBY" to listOf(Color(0xFFFFD9DF), Color(0xFFB3123A)),
+    "MAGENTA" to listOf(Color(0xFFFFD7EE), Color(0xFFA0127A)),
 )
 
 @Composable
-fun isDark(prefs: Prefs): Boolean = when (prefs.darkMode) {
+fun isDark(prefs: Prefs): Boolean = if (prefs.theme == "ONYX") true else when (prefs.darkMode) {
     "LIGHT" -> false
     "DARK" -> true
     else -> isSystemInDarkTheme()

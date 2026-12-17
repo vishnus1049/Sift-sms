@@ -456,8 +456,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             item {
                 FlatRow(
                     Icons.Outlined.DarkMode, "Dark mode",
-                    value = mapOf("SYSTEM" to "Use system", "LIGHT" to "Off", "DARK" to "On")[p.darkMode],
-                    onClick = { dialog = "dark" },
+                    value = if (p.theme == "ONYX") "Always on with Onyx" else mapOf("SYSTEM" to "Use system", "LIGHT" to "Off", "DARK" to "On")[p.darkMode],
+                    onClick = { if (p.theme == "ONYX") Toast.makeText(ctx, "Onyx is always dark. Pick another theme for light mode.", Toast.LENGTH_SHORT).show() else dialog = "dark" },
                 )
             }
             item {
