@@ -251,6 +251,12 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
     private fun Cursor.int(col: String): Int = getColumnIndex(col).let { if (it < 0) 0 else getInt(it) }
 
     private val photoCache = ConcurrentHashMap<String, String>()
+    /** Scam result per chat, kept until its latest message (date/snippet) or contact status changes. */
+    private val scamCache = ConcurrentHashMap<Long, Pair<String, ScamDetector.Risk?>>()
+    private inline fun scamFor(threadId: Long, key: String, check: () -> ScamDetector.Risk?): ScamDetector.Risk? {
+        scamCache[threadId]?.let { (k, r) -> if (k == key) return r }
+        return check().also { scamCache[threadId] = key to it }
+    }
 
     // ---- contacts: read the whole address book once, then match numbers in memory.
     private val contactBook = ConcurrentHashMap<String, Pair<String, String?>>()
@@ -413,7 +419,10 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
                 address = address,
                 name = name,
                 photo = if (name != null && sender.type == MessageClassifier.SenderType.PERSONAL) contactPhoto(address) else null,
-                scam = if (scamOn && !isNotSpam(address)) ScamDetector.check(sender, snippet, isContact = name != null && sender.type == MessageClassifier.SenderType.PERSONAL) else null,
+                scam = if (scamOn && !isNotSpam(address)) {
+                    val isContact = name != null && sender.type == MessageClassifier.SenderType.PERSONAL
+                    scamFor(threadId, "${c.long(Telephony.Threads.DATE)}|$isContact|${snippet.hashCode()}") { ScamDetector.check(sender, snippet, isContact) }
+                } else null,
                 snippet = snippet.ifEmpty { "Media message" },
                 date = c.long(Telephony.Threads.DATE),
                 unread = unread[threadId] ?: 0,

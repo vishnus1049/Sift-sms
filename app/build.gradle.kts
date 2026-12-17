@@ -15,6 +15,9 @@ android {
         targetSdk = 36
         versionCode = 59
         versionName = "1.9.7"
+        // Keep library UI text only in English (+ Malayalam for the planned translation); drops ~80 unused languages.
+        @Suppress("DEPRECATION")
+        resourceConfigurations += listOf("en", "ml")
     }
 
     signingConfigs {

@@ -302,7 +302,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         clearUnread(shown)
         val fresh = repo.conversations()
         val ids = fresh.filter { it.tab == tab && it.unread > 0 && !it.archived && !(hideBlocked && it.isSpam) }.map { it.threadId }
-        repo.markAllRead(ids + shown); refresh()
+        repo.markAllRead(ids + shown)
+        // Show the list we just loaded, marked read, instead of loading it a second time.
+        val done = (ids + shown).toSet()
+        _conversations.value = fresh.map { if (it.threadId in done) it.copy(unread = 0) else it }
     }
 
     /** Shows the chats as read straight away, before the provider update and reload finish. */
