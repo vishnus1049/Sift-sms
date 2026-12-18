@@ -188,6 +188,15 @@ object Reminders {
                 val due = b.due ?: return null
                 if (due.isBefore(today)) return null
                 if (dao.countSame("BILL", address, due.toEpochDay()) > 0) return null
+                // Same bill from another sender ID (ICICI sends each statement twice, from different headers):
+                // one reminder per due date + amount; keep the minimum due if only the new copy has it.
+                val twin = dao.openReminders().firstOrNull {
+                    it.kind == "BILL" && it.dueEpochDay == due.toEpochDay() && sameAmount(it.amount, b.amount)
+                }
+                if (twin != null) {
+                    if (twin.minDue == null && b.minDue != null) { dao.deleteReminder(twin.smsId); dao.insertReminder(twin.copy(minDue = b.minDue)) }
+                    return null
+                }
                 Reminder(
                     smsId, threadId, address, "BILL", titleFor(address, sender.header, "BILL", null),
                     b.amount, b.minDue, due.toEpochDay(), null, null, null, null, null, receivedAt, false,
@@ -214,8 +223,29 @@ object Reminders {
      * Re-checks open recharge / delivery reminders with the current rules (one-off after an update):
      * drops ones that no longer qualify (e.g. JioTune expiry) and fixes dates that were counted from the wrong day.
      */
+    /** Digits only, so "32,654.54" and "32654.54" match. Unknown amounts never match. */
+    fun sameAmount(a: String?, b: String?): Boolean {
+        val x = a?.filter { it.isDigit() }.orEmpty(); val y = b?.filter { it.isDigit() }.orEmpty()
+        return x.isNotEmpty() && x == y
+    }
+
+    /** Open bill reminders that repeat another one (same due date + amount). Keeps the one with a minimum due, else the first. */
+    fun duplicateBills(open: List<Reminder>): List<Reminder> =
+        open.filter { it.kind == "BILL" && !it.done && it.dueEpochDay != null && !it.amount.isNullOrBlank() }
+            .groupBy { "${it.dueEpochDay}|${it.amount!!.filter { c -> c.isDigit() }}" }
+            .values.flatMap { group ->
+                if (group.size < 2) emptyList()
+                else { val keep = group.firstOrNull { it.minDue != null } ?: group.minBy { it.receivedAt }; group - keep }
+            }
+
+    suspend fun removeDuplicateBills(context: Context) = withContext(Dispatchers.IO) {
+        val dao = context.sift.db.meta()
+        duplicateBills(dao.openReminders()).forEach { cancel(context, it.smsId); dao.deleteReminder(it.smsId) }
+    }
+
     suspend fun revalidate(context: Context) = withContext(Dispatchers.IO) {
         val dao = context.sift.db.meta()
+        removeDuplicateBills(context)
         val today = LocalDate.now()
         dao.openReminders().filter { it.kind == "RECHARGE" || it.kind == "DELIVERY" }.forEach { r ->
             val row = context.contentResolver.query(

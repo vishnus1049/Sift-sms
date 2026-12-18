@@ -7,6 +7,8 @@ import app.sift.sms.data.orderByRecent
 import app.sift.sms.data.resolveTheme
 import app.sift.sms.data.upgradeQuickReplies
 import app.sift.sms.ui.WhatsNew
+import app.sift.sms.data.Reminder
+import app.sift.sms.work.Reminders
 import app.sift.sms.ui.theme.THEME_LABELS
 import app.sift.sms.ui.theme.THEME_SWATCHES
 import org.junit.Assert.assertEquals
@@ -110,5 +112,27 @@ class AppLogicTest {
         cache.get(1L, "a") { calls++; null }
         cache.get(1L, "a") { calls++; null }
         assertEquals(1, calls) // "not a scam" is cached too
+    }
+
+    // ---------------------------------------------------------------- bill reminders
+
+    private fun bill(id: Long, addr: String, amount: String?, min: String?, due: Long = 20_000, at: Long = id) =
+        Reminder(id, 1, addr, "BILL", "ICICI Bank", amount, min, due, null, null, null, null, null, at, false)
+
+    @Test fun sameBillFromTwoSendersIsOneReminder() {
+        val a = bill(1, "AX-ICICIT-S", "32,654.54", null)
+        val b = bill(2, "JM-ICICIB-S", "32654.54", "7,230.00")
+        assertEquals(listOf(a), Reminders.duplicateBills(listOf(a, b))) // keeps the one with the minimum due
+    }
+
+    @Test fun differentCardsOnTheSameDayStay() {
+        val a = bill(1, "AX-ICICIT-S", "32,654.54", null)
+        val b = bill(2, "AX-ICICIT-S", "5,909.71", null)
+        assertEquals(emptyList<Reminder>(), Reminders.duplicateBills(listOf(a, b)))
+    }
+
+    @Test fun billsWithoutAmountAreNeverMerged() {
+        assertEquals(false, Reminders.sameAmount(null, null))
+        assertEquals(emptyList<Reminder>(), Reminders.duplicateBills(listOf(bill(1, "A", null, null), bill(2, "B", null, null))))
     }
 }
