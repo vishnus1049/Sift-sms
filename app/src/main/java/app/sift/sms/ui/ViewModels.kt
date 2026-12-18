@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Re-runs [onChange] whenever the SMS/MMS provider changes. */
@@ -65,6 +66,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val s = app.sift
     private val repo = s.repo
     private val dao = s.db.meta()
+    /** Next scheduled message per chat, for the "Scheduled:" line in the chat list. */
+    val scheduledByThread = dao.scheduledAll()
+        .map { all -> all.groupBy { it.threadId }.mapValues { (_, l) -> l.minBy { it.sendAt } } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     /** Inbox list plus drafts: chats with a draft move up to the draft's time; draft-only new chats are added. */

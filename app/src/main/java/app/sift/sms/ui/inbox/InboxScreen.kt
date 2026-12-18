@@ -750,6 +750,7 @@ private fun ConversationList(
     onSwipeDelete: (Long) -> Unit = {},
     header: (@Composable () -> Unit)? = null,
 ) {
+    val scheduledMap by vm.scheduledByThread.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
         header?.let { h -> item(key = "header") { h() } }
         if (list.isEmpty()) item(key = "empty") { EmptyState(Art.CHATS, "All clear", "No conversations in this tab yet.") }
@@ -757,9 +758,9 @@ private fun ConversationList(
           // Rows slide/fade when chats are deleted, moved, pinned or marked read (built in, no extra library).
           Column(Modifier.animateItem()) {
             if (swipeActions && selected.isEmpty()) SwipeRow(c, vm, swipeLeft, swipeRight, onSwipeMove, onSwipeDelete) {
-                ConversationRow(c, isSelected = false, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) })
+                ConversationRow(c, isSelected = false, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) }, scheduled = scheduledMap[c.threadId])
             } else {
-                ConversationRow(c, isSelected = c.threadId in selected, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) })
+                ConversationRow(c, isSelected = c.threadId in selected, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) }, scheduled = scheduledMap[c.threadId])
             }
             HorizontalDivider(Modifier.padding(start = LocalListDensity.current.let { (20 + it.avatar + if (it.ordinal <= ListDensity.COMPACT.ordinal) 12 else 16).dp }, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
           }
@@ -822,7 +823,10 @@ private fun SwipeRow(
 }
 
 @Composable
-private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun ConversationRow(
+    c: Conversation, isSelected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit,
+    scheduled: app.sift.sms.data.ScheduledSms? = null,
+) {
     val unread = c.unread > 0
     val drafts by ChatState.drafts.collectAsStateWithLifecycle()
     val mutedSet by ChatState.muted.collectAsStateWithLifecycle()
@@ -867,6 +871,14 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
                     buildAnnotatedString {
                         withStyle(SpanStyle(color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)) { append("Draft: ") }
                         append(draft.replace('\n', ' '))
+                    },
+                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = dn.body,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                ) else if (scheduled != null) Text(
+                    // Like WhatsApp: a chat with a message waiting to go out says so in the list.
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)) { append("Scheduled: ") }
+                        append(scheduled.body.replace('\n', ' '))
                     },
                     Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = dn.body,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
