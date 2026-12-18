@@ -867,8 +867,8 @@ private fun ConversationRow(
                 )
             }
             Spacer(Modifier.height(if (dn.ordinal <= ListDensity.COMPACT.ordinal) 1.dp else 4.dp))
-            // Fixed blue in every theme (Onyx/Mono/B&W primaries are white or grey); draft stays red.
-            val schedColor = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF8AB4F8) else Color(0xFF1A73E8)
+            // Fixed green in every theme (Onyx/Mono/B&W primaries are white or grey); draft stays red.
+            val schedColor = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF81C995) else Color(0xFF188038)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (draft != null) Text(
                     buildAnnotatedString {
