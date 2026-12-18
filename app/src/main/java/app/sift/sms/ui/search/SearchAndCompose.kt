@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -99,14 +100,23 @@ private fun PillField(
 fun SearchScreen(onBack: () -> Unit, openThread: (Long) -> Unit) {
     val repo = LocalContext.current.sift.repo
     var q by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    // Results are kept across opening a chat and coming back, so the list (and its scroll position) is there
+    // straight away instead of being searched again from the top.
+    var results by remember { mutableStateOf(SearchCache.hits(q)) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    LaunchedEffect(q) { delay(250); results = repo.search(q.trim()) }
+    var focusedOnce by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (!focusedOnce) { focus.requestFocus(); focusedOnce = true } } // keyboard only on first open
+    LaunchedEffect(q) {
+        if (SearchCache.query == q.trim() && SearchCache.results != null) { results = SearchCache.results!!; return@LaunchedEffect }
+        delay(250)
+        results = repo.search(q.trim())
+        SearchCache.put(q.trim(), results)
+    }
     val term = q.trim()
+    val listState = rememberLazyListState()
 
     Scaffold(topBar = { PillField(q, { q = it }, "Search messages, names, numbers", onBack, focus) }) { padding ->
-        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp)) {
             if (term.isNotEmpty() && results.isEmpty()) item {
                 EmptyState(Art.SEARCH, "No matches", "Try a different name, number or word.")
             }
@@ -186,4 +196,12 @@ fun NewMessageScreen(onBack: () -> Unit, openThread: (threadId: Long) -> Unit) {
             }
         }
     }
+}
+
+/** Last search, so coming back from a chat shows the same results at once. In memory only. */
+private object SearchCache {
+    var query: String? = null; private set
+    var results: List<SearchHit>? = null; private set
+    fun put(q: String, r: List<SearchHit>) { query = q; results = r }
+    fun hits(q: String): List<SearchHit> = if (q.trim() == query) results.orEmpty() else emptyList()
 }
