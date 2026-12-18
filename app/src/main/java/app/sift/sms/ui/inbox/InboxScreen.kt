@@ -425,7 +425,8 @@ private fun MessagesPage(
             SelectionBar(
                 count = selected.size,
                 onClose = { selected = emptySet() },
-                onRead = { vm.markAllRead(selected.toList()); selected = emptySet() },
+                onRead = { if (selectedConvs.any { it.unread > 0 }) vm.markAllRead(selected.toList()) else vm.markUnread(selected); selected = emptySet() },
+                readLabel = if (selectedConvs.any { it.unread > 0 }) "Mark as read" else "Mark as unread",
                 onArchive = { vm.setArchived(selected, true); selected = emptySet() },
                 onBlock = { vm.blockMany(selectedConvs); selected = emptySet() },
                 onDelete = { deleteIds = selected; confirmDelete = true },
@@ -671,7 +672,7 @@ private fun CardBillsHeader(vm: MainViewModel, openThread: (Long) -> Unit) {
 private fun SelectionBar(
     count: Int, onClose: () -> Unit, onRead: () -> Unit, onArchive: () -> Unit, onBlock: () -> Unit,
     onDelete: () -> Unit, onPin: () -> Unit, pinLabel: String, onMove: () -> Unit,
-    muteLabel: String, onMute: () -> Unit,
+    muteLabel: String, onMute: () -> Unit, readLabel: String = "Mark as read",
     allSelected: Boolean, onSelectAll: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -696,7 +697,7 @@ private fun SelectionBar(
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
-                    DropdownMenuItem(text = { Text("Mark as read") }, onClick = { menu = false; onRead() })
+                    DropdownMenuItem(text = { Text(readLabel) }, onClick = { menu = false; onRead() })
                     DropdownMenuItem(text = { Text("Archive") }, onClick = { menu = false; onArchive() })
                     DropdownMenuItem(text = { Text(pinLabel) }, onClick = { menu = false; onPin() })
                     DropdownMenuItem(text = { Text(muteLabel) }, onClick = { menu = false; onMute() })

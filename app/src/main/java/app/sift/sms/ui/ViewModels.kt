@@ -294,6 +294,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun markRead(threadId: Long) = viewModelScope.launch { repo.markRead(threadId); Notifier.cancel(getApplication(), threadId) }
 
+    fun markUnread(threadIds: Collection<Long>) = viewModelScope.launch { repo.markUnread(threadIds); refresh() }
+
     fun markAllRead(threadIds: List<Long>) = viewModelScope.launch {
         clearUnread(threadIds.toSet())
         repo.markAllRead(threadIds); refresh()
@@ -485,14 +487,26 @@ class ThreadViewModel(app: Application, val threadId: Long) : AndroidViewModel(a
         load()
     }
 
+    /** Set by "Mark as unread" so a reload while leaving the chat doesn't mark it read again. */
+    @Volatile private var keepUnread = false
+
+    fun markUnread() {
+        keepUnread = true; job?.cancel()
+        // Not viewModelScope: the chat closes right after, which would cancel the update.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+            .launch { repo.markUnread(listOf(threadId)) }
+    }
+
     private fun load() {
         if (!SmsRole.isDefault(getApplication())) return
         job?.cancel()
         job = viewModelScope.launch {
             delay(80)
             _messages.value = repo.messages(threadId)
-            repo.markRead(threadId)
-            Notifier.cancel(getApplication(), threadId)
+            if (!keepUnread) {
+                repo.markRead(threadId)
+                Notifier.cancel(getApplication(), threadId)
+            }
         }
     }
 

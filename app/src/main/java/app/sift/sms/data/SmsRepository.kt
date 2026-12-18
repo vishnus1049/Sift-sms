@@ -863,6 +863,24 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
     }
 
     /**
+     * "Mark as unread": only the latest received SMS of each chat becomes unread, so the chat shows "1" and the tab
+     * dot comes back. SEEN stays 1, so no notification is shown again.
+     */
+    suspend fun markUnread(threadIds: Collection<Long>) = withContext(Dispatchers.IO) {
+        threadIds.distinct().forEach { tid ->
+            runCatching {
+                val id = cr.query(
+                    Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID),
+                    "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.TYPE} = ${Telephony.Sms.MESSAGE_TYPE_INBOX}",
+                    arrayOf(tid.toString()), "${Telephony.Sms.DATE} DESC",
+                )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null } ?: return@runCatching
+                val v = ContentValues().apply { put(Telephony.Sms.READ, 0) }
+                cr.update(Telephony.Sms.CONTENT_URI, v, "${Telephony.Sms._ID} = ?", arrayOf(id.toString()))
+            }
+        }
+    }
+
+    /**
      * One bulk update per 500 chats instead of one per chat: the provider fires a single change, so the list
      * doesn't refresh half-way and show a count that's only partly cleared.
      */

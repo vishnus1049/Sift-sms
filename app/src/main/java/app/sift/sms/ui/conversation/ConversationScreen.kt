@@ -333,6 +333,9 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                                 if (draft.isBlank()) Toast.makeText(ctx, "Type the message first, then schedule it", Toast.LENGTH_SHORT).show()
                                 else scheduleDialog = true
                             })
+                            DropdownMenuItem(text = { Text("Mark as unread") }, onClick = {
+                                menu = false; vm.markUnread(); onBack()
+                            })
                             DropdownMenuItem(text = { Text(if (isMuted) "Unmute notifications" else "Mute notifications") }, onClick = {
                                 menu = false; vm.setMuted(!isMuted)
                                 Toast.makeText(ctx, if (isMuted) "Notifications on" else "Muted. Messages still arrive, silently.", Toast.LENGTH_SHORT).show()
