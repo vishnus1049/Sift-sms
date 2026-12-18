@@ -1,5 +1,6 @@
 <resources>
     <color name="notif_accent">#8C9BF0</color>
+    <color name="notif_timer">#FFB547</color>
     <color name="widget_bg">#1F2233</color>
     <color name="widget_text">#EEF0FA</color>
     <color name="widget_sub">#A4A8C0</color>

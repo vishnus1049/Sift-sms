@@ -13,6 +13,8 @@
     <color name="icon_bg_snow">#FFFFFF</color>
     <color name="icon_bg_ink">#000000</color>
     <color name="notif_accent">#3F51B5</color>
+    <!-- OTP countdown in notifications: amber, readable on light and dark shades. -->
+    <color name="notif_timer">#B45F00</color>
     <color name="widget_bg">#F4F5FB</color>
     <color name="widget_text">#1A1C2A</color>
     <color name="widget_sub">#5C6078</color>

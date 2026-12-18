@@ -47,7 +47,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:includeFontPadding="false"
-                android:textColor="@color/notif_accent"
+                android:textColor="@color/notif_timer"
+                android:textStyle="bold"
                 android:textSize="13sp"
                 android:visibility="gone" />
         </LinearLayout>
