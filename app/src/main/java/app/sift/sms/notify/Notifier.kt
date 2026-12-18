@@ -376,7 +376,7 @@ object Notifier {
         val left = deadline - System.currentTimeMillis()
         if (deadline > 0L && left > 0L) collapsed.apply {
             setViewVisibility(R.id.otp_timer, android.view.View.VISIBLE)
-            setChronometer(R.id.otp_timer, android.os.SystemClock.elapsedRealtime() + left, "· %s", true)
+            setChronometer(R.id.otp_timer, android.os.SystemClock.elapsedRealtime() + left, "%s", true)
             setChronometerCountDown(R.id.otp_timer, true)
         }
         val expanded = RemoteViews(context.packageName, R.layout.notif_otp_expanded).apply {

@@ -754,7 +754,8 @@ private fun Bubble(
                 tint = scheme.primary,
             )
         }
-        m.result.otp?.let { otp ->
+        // Copy chip only on received OTPs; your own sent message doesn't need one.
+        m.result.otp?.takeIf { m.incoming }?.let { otp ->
             AssistChip(
                 onClick = {
                     Notifier.copyToClipboard(ctx, "OTP", otp)

@@ -12,32 +12,22 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/otp_code"
-            style="@style/TextAppearance.Compat.Notification.Title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:includeFontPadding="false"
-            android:letterSpacing="0.04"
-            android:maxLines="1"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
+        <!-- Code and countdown on one line, so the timer never wraps under a long sender name. -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/otp_from"
-                style="@style/TextAppearance.Compat.Notification"
+                android:id="@+id/otp_code"
+                style="@style/TextAppearance.Compat.Notification.Title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
                 android:includeFontPadding="false"
+                android:letterSpacing="0.04"
                 android:maxLines="1"
-                android:textSize="13sp" />
+                android:textSize="26sp"
+                android:textStyle="bold" />
 
             <!-- Counts down to when the notification clears itself; Android ticks it, no updates from Sift. -->
             <Chronometer
@@ -45,13 +35,25 @@
                 style="@style/TextAppearance.Compat.Notification"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="10dp"
                 android:includeFontPadding="false"
                 android:textColor="@color/notif_timer"
                 android:textStyle="bold"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:visibility="gone" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/otp_from"
+            style="@style/TextAppearance.Compat.Notification"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:layout_marginTop="2dp"
+            android:maxLines="1"
+            android:textSize="13sp" />
+
     </LinearLayout>
 
     <LinearLayout
