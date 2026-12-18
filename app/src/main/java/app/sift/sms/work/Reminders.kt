@@ -41,17 +41,11 @@ object Reminders {
 
     fun prettyHeader(h: String): String = Extractors.prettyHeader(h)
 
-    /** Billers whose sender IDs don't read well as names. */
-    private val BILLERS = mapOf(
-        "KFONLT" to "KFON", "KFONIN" to "KFON", "KSEBLT" to "KSEB", "KSEBSC" to "KSEB", "KSEBIN" to "KSEB",
-        "AIRBIL" to "Airtel", "AIRTEL" to "Airtel", "JIOPAY" to "Jio", "JIOINF" to "Jio", "BSNLKL" to "BSNL", "BSNLIN" to "BSNL",
-    )
-
     /** Name to show for a bill / recharge: known biller, else the bank family (MYSBIC → SBI Card), else what was saved. */
     fun displayTitle(r: Reminder): String {
         if (r.kind != "BILL" && r.kind != "RECHARGE") return r.title
         val h = MessageClassifier.parseSender(r.address).header ?: return r.title
-        return BILLERS[h.uppercase()] ?: FinanceRules.family(h) ?: r.title
+        return FinanceRules.knownName(h) ?: FinanceRules.family(h) ?: r.title
     }
 
     /** "33832" → "₹33,832", "32654.54" → "₹32,654.54" (Indian grouping). Unparseable text is shown as it is. */

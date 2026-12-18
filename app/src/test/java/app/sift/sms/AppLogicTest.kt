@@ -9,6 +9,7 @@ import app.sift.sms.data.upgradeQuickReplies
 import app.sift.sms.ui.WhatsNew
 import app.sift.sms.data.Reminder
 import app.sift.sms.work.Reminders
+import app.sift.sms.classify.FinanceRules
 import app.sift.sms.ui.theme.THEME_LABELS
 import app.sift.sms.ui.theme.THEME_SWATCHES
 import org.junit.Assert.assertEquals
@@ -146,5 +147,13 @@ class AppLogicTest {
     @Test fun billNamesAreReadable() {
         assertEquals("SBI Card", Reminders.displayTitle(bill(1, "AD-MYSBIC-S", "33832", null).copy(title = "Mysbic")))
         assertEquals("KFON", Reminders.displayTitle(bill(2, "JD-KFONLT-S", null, null).copy(title = "Kfonlt")))
+    }
+
+    @Test fun knownSenderNamesOnlyForKnownIds() {
+        assertEquals("SBI Card", FinanceRules.knownName("MYSBIC"))
+        assertEquals("KFON", FinanceRules.knownName("KFONLT"))
+        assertEquals("HDFC Bank", FinanceRules.knownName("hdfcbk"))
+        assertEquals(null, FinanceRules.knownName("JIOMRT")) // unknown: keep showing the sender ID
+        assertEquals(null, FinanceRules.knownName(null))
     }
 }

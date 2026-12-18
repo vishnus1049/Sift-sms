@@ -62,6 +62,18 @@ object FinanceRules {
     }
 
     /** Display name of the bank family for a sender header, e.g. "SBYONO" → "SBI". */
+    /** Billers whose sender IDs don't read well as names. */
+    private val BILLERS = mapOf(
+        "KFONLT" to "KFON", "KFONIN" to "KFON", "KSEBLT" to "KSEB", "KSEBSC" to "KSEB", "KSEBIN" to "KSEB",
+        "AIRBIL" to "Airtel", "AIRTEL" to "Airtel", "JIOPAY" to "Jio", "JIOINF" to "Jio", "BSNLKL" to "BSNL", "BSNLIN" to "BSNL",
+    )
+
+    /** A readable name for a known bank / card / wallet / biller sender ID, else null (never a guess). */
+    fun knownName(header: String?): String? {
+        val h = header?.uppercase() ?: return null
+        return BILLERS[h] ?: FAMILIES[h]?.name
+    }
+
     fun family(header: String?): String? {
         if (header == null) return null
         return FAMILIES[header.uppercase()]?.name ?: Extractors.prettyHeader(header)

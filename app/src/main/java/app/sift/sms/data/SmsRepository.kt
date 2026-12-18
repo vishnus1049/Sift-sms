@@ -327,9 +327,12 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
         senderNamePrefs.edit().apply { if (name.isNullOrBlank()) remove(key) else putString(key, name.trim().take(40)) }.apply()
     }
 
-    /** What a business chat is called: your own name for it, else the RCS name, else null (header/address is shown). */
+    /**
+     * What a business chat is called: your own name for it, else the RCS name, else a known bank / biller name
+     * (MYSBIC → SBI Card, KFONLT → KFON), else null (the sender ID is shown). The ID stays under the chat title.
+     */
     fun businessName(address: String, sender: MessageClassifier.SenderInfo): String? =
-        customSenderName(address) ?: sender.rcsName
+        customSenderName(address) ?: sender.rcsName ?: FinanceRules.knownName(sender.header)
 
     fun contactName(address: String): String? {
         if (!has(Manifest.permission.READ_CONTACTS)) return null
