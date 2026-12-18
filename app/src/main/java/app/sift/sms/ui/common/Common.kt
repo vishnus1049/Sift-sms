@@ -161,22 +161,35 @@ fun excerpt(body: String, q: String, before: Int = 10): String {
 
 private val URL = Regex("""(https?://\S+|www\.\S+|\b[a-z0-9-]+\.(?:in|com|co|me|ly|io|app|org|net)/\S*)""", RegexOption.IGNORE_CASE)
 
-/** Message text with tappable links and optional search highlight. */
+/**
+ * Message text with tappable links and phone numbers, and optional search highlight.
+ * [links] false (suspicious message): web links are struck through and numbers aren't tappable.
+ */
 fun richText(body: String, linkColor: Color, highlight: String? = null, links: Boolean = true): AnnotatedString = buildAnnotatedString {
-    var i = 0
+    data class Hit(val start: Int, val text: String, val url: String?, val web: Boolean)
+    val hits = mutableListOf<Hit>()
     for (m in URL.findAll(body)) {
-        appendHighlighted(body.substring(i, m.range.first), highlight)
         val raw = m.value.trimEnd('.', ',', ')')
-        val url = if (raw.startsWith("http", ignoreCase = true)) raw else "https://$raw"
-        if (links) {
-            withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)))) {
-                append(raw)
+        hits += Hit(m.range.first, raw, if (raw.startsWith("http", ignoreCase = true)) raw else "https://$raw", web = true)
+    }
+    for (p in app.sift.sms.classify.PhoneNumbers.find(body)) {
+        if (hits.any { it.web && p.range.first < it.start + it.text.length && it.start <= p.range.last }) continue // part of a link
+        hits += Hit(p.range.first, body.substring(p.range), "tel:${p.dial}", web = false)
+    }
+    hits.sortBy { it.start }
+    var i = 0
+    for (h in hits) {
+        if (h.start < i) continue
+        appendHighlighted(body.substring(i, h.start), highlight)
+        when {
+            links -> withLink(LinkAnnotation.Url(h.url!!, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)))) {
+                append(h.text)
             }
-        } else {
-            // Suspicious message: show the link as plain, struck-through text so it can't be tapped by accident.
-            withStyle(SpanStyle(color = Color(0xFFE5533D), textDecoration = TextDecoration.LineThrough)) { append(raw) }
+            // Suspicious message: links shown plain and struck through so they can't be tapped by accident.
+            h.web -> withStyle(SpanStyle(color = Color(0xFFE5533D), textDecoration = TextDecoration.LineThrough)) { append(h.text) }
+            else -> appendHighlighted(h.text, highlight)
         }
-        i = m.range.first + raw.length
+        i = h.start + h.text.length
     }
     appendHighlighted(body.substring(i), highlight)
 }
