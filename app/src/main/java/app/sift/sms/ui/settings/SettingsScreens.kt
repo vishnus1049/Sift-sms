@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Tune
@@ -369,16 +370,6 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
     val p by vm.prefs.collectAsStateWithLifecycle()
     val backup by vm.backup.collectAsStateWithLifecycle()
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
-    var iconOffer by remember { mutableStateOf<AppIcon?>(null) } // after a theme change: "Change the icon too?"
-    iconOffer?.let { icon ->
-        AlertDialog(
-            onDismissRequest = { iconOffer = null },
-            title = { Text("Change the app icon too?") },
-            text = { Text("Use the ${icon.label} icon so it matches the theme. Sift may restart.") },
-            confirmButton = { TextButton(onClick = { iconOffer = null; AppIcon.set(ctx, icon) }) { Text("Yes") } },
-            dismissButton = { TextButton(onClick = { iconOffer = null }) { Text("Just the theme") } },
-        )
-    }
     val sims = remember { ctx.sift.repo.sims() }
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "" }
 
@@ -452,6 +443,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     selected = pager.currentPage == i, onClick = { tabScope.launch { pager.animateScrollToPage(i) } }, shape = CircleShape,
                     label = { Text(label) },
                     leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                 )
             }
         }
@@ -644,10 +640,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
     }
 
     when (dialog) {
-        "theme" -> ThemeSheet(p.theme, onApply = { k ->
-            vm.updatePrefs { it.copy(theme = k) } // saved first: an icon change may restart Sift
-            iconOffer = AppIcon.entries.firstOrNull { it.name == k }?.takeIf { it != AppIcon.current(ctx) }
-        }, onDismiss = { dialog = null })
+        "theme" -> ThemeSheet(p.theme, onApply = { k -> vm.updatePrefs { it.copy(theme = k) } }, onDismiss = { dialog = null })
         "dark" -> ChoiceDialog(
             "Dark mode", listOf("SYSTEM" to "Use system setting", "LIGHT" to "Off (light)", "DARK" to "On (dark)"),
             p.darkMode, { k -> vm.updatePrefs { it.copy(darkMode = k) } }, { dialog = null },
