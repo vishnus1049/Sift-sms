@@ -30,7 +30,7 @@ object WhatsNew {
     const val NOTES_FOR = 61
 
     val NOTES = listOf(
-        "New app icons and 16 themes, including Onyx (always dark), Black & White and Wireframe",
+        "New app icons and themes in every main colour, plus Onyx (always dark), Black & White and Wireframe",
         "Possible scam messages now go to Spam, with Not spam and Delete in one tap",
         "Appointment and on-call reminders from your SMS",
         "Export a chat as PDF, move chats between tabs, Select all",
