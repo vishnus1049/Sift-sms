@@ -13,8 +13,8 @@ android {
         applicationId = "com.vstechlabs.sift" // Play Store ID (code package stays app.sift.sms)
         minSdk = 26
         targetSdk = 36
-        versionCode = 62
-        versionName = "1.10.0"
+        versionCode = 63
+        versionName = "1.10.1"
         // Keep library UI text only in English (+ Malayalam for the planned translation); drops ~80 unused languages.
         @Suppress("DEPRECATION")
         resourceConfigurations += listOf("en", "ml")
