@@ -719,21 +719,21 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
 private fun QuickRepliesDialog(current: List<String>, onSave: (List<String>) -> Unit, onDismiss: () -> Unit) {
     // One row per reply: tap to edit, ✕ to remove, field at the bottom to add. Order on screen = saved order;
     // in chats, the ones used most recently move to the front by themselves.
-    val items = remember { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(current) } }
+    val replies = remember { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(current) } }
     var editing by remember { mutableStateOf(-1) }
     var editText by remember { mutableStateOf("") }
     var newText by remember { mutableStateOf("") }
     val max = 20
     fun commitEdit() {
-        if (editing in items.indices) {
+        if (editing in replies.indices) {
             val t = editText.trim()
-            if (t.isEmpty()) items.removeAt(editing) else if (t !in items || items[editing] == t) items[editing] = t
+            if (t.isEmpty()) replies.removeAt(editing) else if (t !in replies || replies[editing] == t) replies[editing] = t
         }
         editing = -1
     }
     fun add() {
         val t = newText.trim()
-        if (t.isNotEmpty() && t !in items && items.size < max) items.add(t)
+        if (t.isNotEmpty() && t !in replies && replies.size < max) replies.add(t)
         newText = ""
     }
     AlertDialog(
@@ -745,7 +745,7 @@ private fun QuickRepliesDialog(current: List<String>, onSave: (List<String>) -> 
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(items.size) { i ->
+                    items(replies.size) { i ->
                         if (editing == i) {
                             OutlinedTextField(
                                 editText, { if (it.length <= 60) editText = it }, Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -756,12 +756,12 @@ private fun QuickRepliesDialog(current: List<String>, onSave: (List<String>) -> 
                             )
                         } else {
                             Row(
-                                Modifier.fillMaxWidth().clickable { commitEdit(); editing = i; editText = items[i] }.padding(start = 4.dp),
+                                Modifier.fillMaxWidth().clickable { commitEdit(); editing = i; editText = replies[i] }.padding(start = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(items[i], Modifier.weight(1f).padding(vertical = 12.dp), fontSize = 15.sp)
-                                IconButton(onClick = { if (editing > i) editing--; items.removeAt(i) }) {
-                                    Icon(Icons.Outlined.Close, "Remove ${items[i]}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(replies[i], Modifier.weight(1f).padding(vertical = 12.dp), fontSize = 15.sp)
+                                IconButton(onClick = { if (editing > i) editing--; replies.removeAt(i) }) {
+                                    Icon(Icons.Outlined.Close, "Remove ${replies[i]}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -769,18 +769,18 @@ private fun QuickRepliesDialog(current: List<String>, onSave: (List<String>) -> 
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                if (items.size < max) OutlinedTextField(
+                if (replies.size < max) OutlinedTextField(
                     newText, { if (it.length <= 60) newText = it }, Modifier.fillMaxWidth(),
                     placeholder = { Text("Add a reply") }, singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
                     trailingIcon = { IconButton(onClick = { add() }, enabled = newText.isNotBlank()) { Icon(Icons.Outlined.Add, "Add") } },
                 ) else Text("Up to $max replies", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { editing = -1; items.clear(); items.addAll(DEFAULT_QUICK_REPLIES) }) { Text("Reset to defaults") }
+                TextButton(onClick = { editing = -1; replies.clear(); replies.addAll(DEFAULT_QUICK_REPLIES) }) { Text("Reset to defaults") }
             }
         },
         confirmButton = {
-            TextButton(onClick = { commitEdit(); add(); onSave(items.toList()); onDismiss() }) { Text("Save") }
+            TextButton(onClick = { commitEdit(); add(); onSave(replies.toList()); onDismiss() }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
