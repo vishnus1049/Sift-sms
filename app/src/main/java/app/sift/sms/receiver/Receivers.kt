@@ -124,6 +124,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_DELETE_SMS = "app.sift.sms.DELETE_SMS"
         const val ACTION_BLOCK = "app.sift.sms.BLOCK"
         const val EXTRA_SMS_ID = "sms_id"
+        const val EXTRA_DEADLINE = "deadline"
         const val EXTRA_NOTIFICATION_ID = "notification_id"
         const val EXTRA_OTP = "otp"
         const val EXTRA_ADDRESS = "address"
@@ -146,6 +147,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     intent.getStringExtra(EXTRA_BODY).orEmpty(),
                     otp,
                     intent.getLongExtra(EXTRA_SMS_ID, -1L).takeIf { it > 0 },
+                    deadline = intent.getLongExtra(EXTRA_DEADLINE, 0L), // keep counting down from the original time
                 )
             }
             ACTION_MARK_READ -> {

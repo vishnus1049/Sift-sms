@@ -115,7 +115,10 @@ object Notifier {
 
         if (result.otp != null) {
             @Suppress("MissingPermission")
-            NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(context, threadId, address, title, body, result.otp, smsId, copied = false, hideOnLock = hideOtpOnLock))
+            NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(
+                context, threadId, address, title, body, result.otp, smsId, copied = false, hideOnLock = hideOtpOnLock,
+                deadline = otpDeadline(context.sift.settings.current.otpNotifClearMin, System.currentTimeMillis()),
+            ))
             return
         }
         if (scam == null && tab != Tab.PERSONAL) {
@@ -340,9 +343,10 @@ object Notifier {
      */
     private fun buildOtp(
         context: Context, threadId: Long, address: String, title: String, body: String,
-        otp: String, smsId: Long?, copied: Boolean, hideOnLock: Boolean = true,
+        otp: String, smsId: Long?, copied: Boolean, hideOnLock: Boolean = true, deadline: Long = 0L,
     ): android.app.Notification {
         val copy = action(context, NotificationActionReceiver.ACTION_COPY_OTP, threadId, {
+            putExtra(NotificationActionReceiver.EXTRA_DEADLINE, deadline)
             putExtra(NotificationActionReceiver.EXTRA_OTP, otp)
             putExtra(NotificationActionReceiver.EXTRA_ADDRESS, address)
             putExtra(NotificationActionReceiver.EXTRA_TITLE, title)
@@ -382,11 +386,18 @@ object Notifier {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setOnlyAlertOnce(true)
             .setSilent(copied)
-            .setTimeoutAfter(15 * 60_000L) // OTP notifications expire on their own
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(collapsed)
             .setCustomBigContentView(expanded)
             .setCustomHeadsUpContentView(collapsed)
+        // Clears itself at the deadline; Android shows a live countdown in the header (no updates from us).
+        val left = deadline - System.currentTimeMillis()
+        if (deadline > 0L && left > 0L) {
+            b.setTimeoutAfter(left).setWhen(deadline).setShowWhen(true).setUsesChronometer(true)
+            if (Build.VERSION.SDK_INT >= 24) b.setChronometerCountDown(true)
+        } else if (deadline == 0L) {
+            b.setTimeoutAfter(OTP_MAX_MS) // "Never" still tidies up after a day
+        }
         if (hideOnLock) {
             // Lock screen shows only "OTP from X"; the code appears after unlocking.
             b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -407,12 +418,18 @@ object Notifier {
     }
 
     /** Re-posts the OTP notification in its "copied" state (Copy → Dismiss). */
-    fun showOtpCopied(context: Context, threadId: Long, address: String, title: String, body: String, otp: String, smsId: Long?) {
+    private const val OTP_MAX_MS = 24 * 3_600_000L
+
+    /** When an OTP notification posted at [now] should clear itself; 0 = never. */
+    fun otpDeadline(minutes: Int, now: Long): Long = if (minutes <= 0) 0L else now + minutes * 60_000L
+
+    fun showOtpCopied(context: Context, threadId: Long, address: String, title: String, body: String, otp: String, smsId: Long?, deadline: Long = 0L) {
         if (!canNotify(context)) return
+        if (deadline > 0L && deadline <= System.currentTimeMillis()) { cancel(context, threadId); return } // already expired
         @Suppress("MissingPermission")
         NotificationManagerCompat.from(context).notify(
             threadId.toInt(),
-            buildOtp(context, threadId, address, title, body, otp, smsId, copied = true, hideOnLock = context.sift.settings.current.hideOtpOnLock),
+            buildOtp(context, threadId, address, title, body, otp, smsId, copied = true, hideOnLock = context.sift.settings.current.hideOtpOnLock, deadline = deadline),
         )
     }
 

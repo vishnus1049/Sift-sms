@@ -282,6 +282,8 @@ private fun FlatRow(
 private val LOCK_DELAYS = linkedMapOf(0 to "Immediately", 30 to "30 seconds", 60 to "1 minute", 300 to "5 minutes")
 private val LOCK_HIDE = linkedMapOf("OTP" to "Hide OTP codes", "ALL" to "Hide all message text", "OFF" to "Show everything")
 
+private val OTP_NOTIF_CLEAR = linkedMapOf(1 to "1 minute", 3 to "3 minutes", 5 to "5 minutes", 10 to "10 minutes", 0 to "Never")
+
 private val PROMO_CLEAN = linkedMapOf(7 to "7 days", 15 to "15 days", 30 to "30 days")
 
 /** Themes bottom sheet like SMS Organizer: gradient swatches, radio buttons, Cancel / Apply. */
@@ -526,6 +528,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     onClick = { vm.updatePrefs { it.copy(otpAutoCopy = !it.otpAutoCopy) } })
             }
             item {
+                FlatRow(Icons.Outlined.Timer, "Clear OTP notification after",
+                    "${OTP_NOTIF_CLEAR[p.otpNotifClearMin] ?: "${p.otpNotifClearMin} minutes"} · the message stays in the chat",
+                    onClick = { dialog = "otpNotif" })
+            }
+            item {
                 FlatRow(Icons.Outlined.DeleteSweep, "Auto-delete old OTPs", "Deleted for good, not moved to Bin. Starred OTPs are kept", checked = p.otpAutoDelete,
                     onClick = { vm.updatePrefs { it.copy(otpAutoDelete = !it.otpAutoDelete) } })
             }
@@ -691,6 +698,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
         "lockHide" -> ChoiceDialog(
             "Lock screen notifications", LOCK_HIDE.entries.map { it.key to it.value },
             p.lockScreenHide, { k -> vm.updatePrefs { it.copy(lockScreenHide = k) } }, { dialog = null },
+        )
+        "otpNotif" -> ChoiceDialog(
+            "Clear OTP notification after", OTP_NOTIF_CLEAR.entries.map { it.key.toString() to it.value },
+            p.otpNotifClearMin.toString(), { k -> vm.updatePrefs { it.copy(otpNotifClearMin = k.toInt()) } }, { dialog = null },
         )
         "promoClean" -> ChoiceDialog(
             "Clean up promotions after", PROMO_CLEAN.entries.map { it.key.toString() to it.value },

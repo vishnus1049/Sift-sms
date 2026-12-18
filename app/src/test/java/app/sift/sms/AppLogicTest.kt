@@ -7,6 +7,7 @@ import app.sift.sms.data.orderByRecent
 import app.sift.sms.data.resolveTheme
 import app.sift.sms.data.upgradeQuickReplies
 import app.sift.sms.ui.WhatsNew
+import app.sift.sms.notify.Notifier
 import app.sift.sms.data.Reminder
 import app.sift.sms.work.Reminders
 import app.sift.sms.classify.FinanceRules
@@ -155,5 +156,10 @@ class AppLogicTest {
         assertEquals("HDFC Bank", FinanceRules.knownName("hdfcbk"))
         assertEquals(null, FinanceRules.knownName("JIOMRT")) // unknown: keep showing the sender ID
         assertEquals(null, FinanceRules.knownName(null))
+    }
+
+    @Test fun otpNotificationDeadline() {
+        assertEquals(1_000L + 5 * 60_000L, Notifier.otpDeadline(5, 1_000L))
+        assertEquals(0L, Notifier.otpDeadline(0, 1_000L)) // Never
     }
 }

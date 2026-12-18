@@ -61,6 +61,8 @@ data class Prefs(
     val otpAutoDelete: Boolean = false,
     val otpRetentionHours: Int = 24,
     val otpAutoCopy: Boolean = false,
+    /** Minutes before an OTP notification clears itself (0 = never). Only the notification; the SMS stays. */
+    val otpNotifClearMin: Int = 5,
     val silentPromotions: Boolean = true,
     val hideBlocked: Boolean = true,
     /** "SYSTEM" = Material You wallpaper colours, otherwise an AppIcon name (MIDNIGHT, OCEAN…). */
@@ -111,6 +113,7 @@ class Settings(context: Context) {
         otpAutoDelete = sp.getBoolean("otpAutoDelete", false),
         otpRetentionHours = sp.getInt("otpRetentionHours", 24),
         otpAutoCopy = sp.getBoolean("otpAutoCopy", false),
+        otpNotifClearMin = sp.getInt("otpNotifClearMin", 5),
         silentPromotions = sp.getBoolean("silentPromotions", true),
         hideBlocked = sp.getBoolean("hideBlocked", true),
         theme = resolveTheme(sp.getString("themeV2", null), sp.getString("theme", null)),
@@ -142,6 +145,7 @@ class Settings(context: Context) {
             .putBoolean("otpAutoDelete", p.otpAutoDelete)
             .putInt("otpRetentionHours", p.otpRetentionHours)
             .putBoolean("otpAutoCopy", p.otpAutoCopy)
+            .putInt("otpNotifClearMin", p.otpNotifClearMin)
             .putBoolean("silentPromotions", p.silentPromotions)
             .putBoolean("hideBlocked", p.hideBlocked)
             .putString("themeV2", p.theme)
