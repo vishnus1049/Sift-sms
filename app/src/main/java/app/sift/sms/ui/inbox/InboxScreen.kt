@@ -165,6 +165,7 @@ import app.sift.sms.ui.common.CategoryChip
 import app.sift.sms.ui.common.Security
 import app.sift.sms.ui.common.formatTime
 import app.sift.sms.ui.common.TimeBar
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.FilledTonalIconButton
 import app.sift.sms.ui.theme.Credit
@@ -758,9 +759,9 @@ private fun ConversationList(
           // Rows slide/fade when chats are deleted, moved, pinned or marked read (built in, no extra library).
           Column(Modifier.animateItem()) {
             if (swipeActions && selected.isEmpty()) SwipeRow(c, vm, swipeLeft, swipeRight, onSwipeMove, onSwipeDelete) {
-                ConversationRow(c, isSelected = false, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) }, scheduled = scheduledMap[c.threadId])
+                ConversationRow(c, isSelected = false, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) }, scheduled = scheduledMap[c.threadId].orEmpty())
             } else {
-                ConversationRow(c, isSelected = c.threadId in selected, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) }, scheduled = scheduledMap[c.threadId])
+                ConversationRow(c, isSelected = c.threadId in selected, onClick = { onOpen(c.threadId) }, onLongClick = { onLongPress(c.threadId) }, scheduled = scheduledMap[c.threadId].orEmpty())
             }
             HorizontalDivider(Modifier.padding(start = LocalListDensity.current.let { (20 + it.avatar + if (it.ordinal <= ListDensity.COMPACT.ordinal) 12 else 16).dp }, end = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
           }
@@ -825,7 +826,7 @@ private fun SwipeRow(
 @Composable
 private fun ConversationRow(
     c: Conversation, isSelected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit,
-    scheduled: app.sift.sms.data.ScheduledSms? = null,
+    scheduled: List<app.sift.sms.data.ScheduledSms> = emptyList(),
 ) {
     val unread = c.unread > 0
     val drafts by ChatState.drafts.collectAsStateWithLifecycle()
@@ -874,11 +875,12 @@ private fun ConversationRow(
                     },
                     Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = dn.body,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                ) else if (scheduled != null) Text(
-                    // Like WhatsApp: a chat with a message waiting to go out says so in the list.
+                ) else if (scheduled.isNotEmpty()) Text(
+                    // Like WhatsApp: a chat with a message waiting to go out says so in the list (soonest first).
                     buildAnnotatedString {
                         withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)) { append("Scheduled: ") }
-                        append(scheduled.body.replace('\n', ' '))
+                        append(scheduled.first().body.replace('\n', ' '))
+                        if (scheduled.size > 1) withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(" · +${scheduled.size - 1} more") }
                     },
                     Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = dn.body,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -887,6 +889,12 @@ private fun ConversationRow(
                     fontSize = dn.body,
                     color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (draft != null && scheduled.isNotEmpty()) {
+                    // Draft wins the line; a small clock + count says messages are also scheduled.
+                    Spacer(Modifier.width(8.dp))
+                    Icon(Icons.Outlined.Schedule, "${scheduled.size} scheduled", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("${scheduled.size}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 2.dp))
+                }
                 if (unread) {
                     Spacer(Modifier.width(10.dp))
                     Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {

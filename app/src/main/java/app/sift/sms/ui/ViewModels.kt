@@ -66,9 +66,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val s = app.sift
     private val repo = s.repo
     private val dao = s.db.meta()
-    /** Next scheduled message per chat, for the "Scheduled:" line in the chat list. */
+    /** Scheduled messages per chat, soonest first, for the "Scheduled:" line in the chat list. */
     val scheduledByThread = dao.scheduledAll()
-        .map { all -> all.groupBy { it.threadId }.mapValues { (_, l) -> l.minBy { it.sendAt } } }
+        .map { all -> all.groupBy { it.threadId }.mapValues { (_, l) -> l.sortedBy { it.sendAt } } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
