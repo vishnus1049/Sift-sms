@@ -68,6 +68,8 @@ object FinanceRules {
         "AIRBIL" to "Airtel", "AIRTEL" to "Airtel", "JIOPAY" to "Jio", "JIOINF" to "Jio", "BSNLKL" to "BSNL", "BSNLIN" to "BSNL",
         // Government
         "NDMAEW" to "Disaster alerts (NDMA)", "TRAIND" to "TRAI",
+        // Grouped with a telecom for Finance, but a different brand in the chat list.
+        "JIOMRT" to "JioMart", "JIOTHG" to "JioThings", "JTHING" to "JioThings",
     )
 
     /** A readable name for a known bank / card / wallet / biller sender ID, else null (never a guess). */

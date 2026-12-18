@@ -154,7 +154,8 @@ class AppLogicTest {
         assertEquals("SBI Card", FinanceRules.knownName("MYSBIC"))
         assertEquals("KFON", FinanceRules.knownName("KFONLT"))
         assertEquals("HDFC Bank", FinanceRules.knownName("hdfcbk"))
-        assertEquals(null, FinanceRules.knownName("JIOMRT")) // unknown: keep showing the sender ID
+        assertEquals("JioMart", FinanceRules.knownName("JIOMRT")) // shop, not the telecom
+        assertEquals(null, FinanceRules.knownName("EASYBY")) // unknown: keep showing the sender ID
         assertEquals(null, FinanceRules.knownName(null))
     }
 
