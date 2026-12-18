@@ -165,6 +165,7 @@ import app.sift.sms.ui.common.CategoryChip
 import app.sift.sms.ui.common.Security
 import app.sift.sms.ui.common.formatTime
 import app.sift.sms.ui.common.TimeBar
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.FilledTonalIconButton
 import app.sift.sms.ui.theme.Credit
 import app.sift.sms.ui.theme.Debit
@@ -881,9 +882,16 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
                     }
                 }
             }
+            val tip = remember(c.threadId, c.snippet, c.scam) { app.sift.sms.classify.SafetyTips.isTip(c.sender, c.snippet, c.result, c.scam) }
             if (c.scam != null) {
                 Spacer(Modifier.height(6.dp))
                 ScamChip()
+            } else if (tip) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "🛡 Safety tip", fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                    color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF9CC8FF) else Color(0xFF0B3D91),
+                )
             } else if (dn.showChips) {
                 val r = c.result
                 if (r.otp != null || r.money?.direction != null || r.category == app.sift.sms.classify.MessageClassifier.Category.BILL) {

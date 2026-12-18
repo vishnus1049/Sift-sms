@@ -117,6 +117,8 @@ import app.sift.sms.ui.ThreadViewModel
 import app.sift.sms.ui.common.Avatar
 import app.sift.sms.ui.common.formatTime
 import app.sift.sms.ui.common.TimeBar
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.Snackbar
 import app.sift.sms.ui.common.richText
 import app.sift.sms.ui.inbox.reminderIcon
@@ -719,6 +721,10 @@ private fun RichCard(m: Message) {
         val sender = MessageClassifier.parseSender(m.address)
         if (m.isMms || sender.type != MessageClassifier.SenderType.BUSINESS) return@remember null
         if (m.result.category == Category.OTP) return@remember null
+        if (app.sift.sms.classify.SafetyTips.isTip(sender, m.body, m.result, m.scam)) {
+            val who = app.sift.sms.classify.FinanceRules.knownName(sender.header) ?: "the government"
+            return@remember Triple("SAFETY", "Safety tip from $who", "Genuine banks and officials never ask for your OTP, PIN or CVV")
+        }
         val msgDay = Instant.ofEpochMilli(m.date).atZone(ZoneId.systemDefault()).toLocalDate()
         Extractors.delivery(m.body, sender.header, msgDay)?.takeIf { m.result.category != Category.PROMOTION }?.let { d ->
             val head = (d.merchant ?: "Order") + " · " + d.status.label
@@ -754,13 +760,25 @@ private fun RichCard(m: Message) {
             }
         }
     } ?: return
-    Surface(border = app.sift.sms.ui.theme.wireStroke(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.padding(bottom = 8.dp)) {
+    // Safety tips use a fixed calm blue in every theme (never red: it's advice, not a warning).
+    val safety = card.first == "SAFETY"
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val wire = app.sift.sms.ui.theme.LocalWireframe.current
+    val bg = when {
+        !safety -> MaterialTheme.colorScheme.tertiaryContainer
+        wire -> MaterialTheme.colorScheme.background
+        dark -> SafetyBlueDarkBg
+        else -> SafetyBlueLightBg
+    }
+    val fg = if (!safety) MaterialTheme.colorScheme.onTertiaryContainer else if (dark) SafetyBlueDarkFg else SafetyBlueLightFg
+    val border = if (safety && wire) androidx.compose.foundation.BorderStroke(1.dp, fg) else app.sift.sms.ui.theme.wireStroke()
+    Surface(border = border, shape = RoundedCornerShape(16.dp), color = bg, modifier = Modifier.padding(bottom = 8.dp)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(reminderIcon(card.first), null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            Icon(if (safety) Icons.Outlined.Shield else reminderIcon(card.first), null, tint = fg)
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(card.second, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                if (card.third.isNotBlank()) Text(card.third, fontSize = 13.sp, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                Text(card.second, fontWeight = FontWeight.SemiBold, color = fg)
+                if (card.third.isNotBlank()) Text(card.third, fontSize = 13.sp, color = fg)
             }
         }
     }
@@ -846,3 +864,8 @@ private fun PdfScopeDialog(onDismiss: () -> Unit, onPick: (Long?, Long?) -> Unit
 }
 
 private const val UNDO_MS = 6_000L
+
+private val SafetyBlueLightBg = Color(0xFFE3F0FF)
+private val SafetyBlueLightFg = Color(0xFF0B3D91)
+private val SafetyBlueDarkBg = Color(0xFF12305A)
+private val SafetyBlueDarkFg = Color(0xFFCFE3FF)
