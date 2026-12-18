@@ -278,7 +278,7 @@ private fun FlatRow(
 private val LOCK_DELAYS = linkedMapOf(0 to "Immediately", 30 to "After 30 seconds", 60 to "After 1 minute", 300 to "After 5 minutes")
 private val LOCK_HIDE = linkedMapOf("OTP" to "Hide OTP codes", "ALL" to "Hide all message text", "OFF" to "Show everything")
 
-private val PROMO_CLEAN = linkedMapOf(0 to "Off", 7 to "7 days", 15 to "15 days", 30 to "30 days")
+private val PROMO_CLEAN = linkedMapOf(7 to "7 days", 15 to "15 days", 30 to "30 days")
 
 /** Themes bottom sheet like SMS Organizer: gradient swatches, radio buttons, Cancel / Apply. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -502,7 +502,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             item { FlatRow(Icons.Outlined.Rule, "Message rules", "Senders moved to a tab, blocked senders and words", onClick = openRules) }
             item {
                 FlatRow(Icons.Outlined.DeleteSweep, "Clean up old promotions", "Moves old offer SMS to Bin. Bank, bill and OTP messages are kept",
-                    value = PROMO_CLEAN[p.promoCleanDays] ?: "Off", onClick = { dialog = "promoClean" })
+                    checked = p.promoCleanDays > 0,
+                    onClick = { vm.updatePrefs { it.copy(promoCleanDays = if (it.promoCleanDays > 0) 0 else 30) } })
+            }
+            if (p.promoCleanDays > 0) item {
+                FlatRow(Icons.Outlined.Timer, "Clean up after", value = PROMO_CLEAN[p.promoCleanDays] ?: "${p.promoCleanDays} days",
+                    onClick = { dialog = "promoClean" })
             }
             item {
                 FlatRow(Icons.Outlined.VisibilityOff, "Hide spam from tabs", "Possible scams and blocked chats show only in Spam & blocked", checked = p.hideBlocked,
@@ -686,7 +691,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             p.lockScreenHide, { k -> vm.updatePrefs { it.copy(lockScreenHide = k) } }, { dialog = null },
         )
         "promoClean" -> ChoiceDialog(
-            "Clean up old promotions", PROMO_CLEAN.entries.map { it.key.toString() to it.value },
+            "Clean up promotions after", PROMO_CLEAN.entries.map { it.key.toString() to it.value },
             p.promoCleanDays.toString(), { k -> vm.updatePrefs { it.copy(promoCleanDays = k.toInt()) } }, { dialog = null },
         )
         "safe" -> AlertDialog(
