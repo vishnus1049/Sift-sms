@@ -740,7 +740,8 @@ private fun RichCard(m: Message) {
         when (m.result.category) {
             Category.BILL -> Extractors.bill(m.body, msgDay)?.let { b ->
                 val due = b.due?.let { "Due ${Extractors.pretty(it)} · ${Reminders.whenText(it.toEpochDay())}" }
-                Triple("BILL", b.amount?.let { "₹$it" } ?: "Bill", listOfNotNull(due, b.minDue?.let { "Min ₹$it" }).joinToString("\n"))
+                val head = Reminders.money(b.amount) ?: if (m.body.contains("renew", ignoreCase = true)) "Renewal due" else "Bill due"
+                Triple("BILL", head, listOfNotNull(due, Reminders.money(b.minDue)?.let { "Min $it" }).joinToString("\n"))
             }
             Category.OTP, Category.PROMOTION, Category.PERSONAL -> null
             else -> Extractors.travel(m.body, msgDay)?.let { t ->
