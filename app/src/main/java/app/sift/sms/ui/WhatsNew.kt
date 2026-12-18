@@ -30,13 +30,13 @@ object WhatsNew {
     const val NOTES_FOR = 63
 
     val NOTES = listOf(
-        "Possible scams go to Spam; bank and government safety tips get a blue label",
-        "Weather alerts from NDMA / KSDMA stand out, and old ones are marked",
-        "OTP notifications clear themselves after 5 minutes (change it in Settings)",
-        "Bank and biller names instead of sender codes (SBI Card, KFON…)",
-        "Appointment and on-call reminders; one reminder per bill",
-        "Themes in every main colour, new icons, Mute and Select all for several chats",
-        "Export a chat as PDF, and \"Is my data safe?\" in Settings → About",
+        "Scam protection: possible scams go to Spam, safety tips and weather alerts stand out",
+        "Appointment and on-call reminders, one reminder per bill",
+        "Bank and biller names instead of sender codes",
+        "OTP notifications clear themselves after 5 minutes",
+        "New themes and icons, Select all, Mute and Move for several chats",
+        "Export a chat as PDF",
+        "Plus many bug fixes and speed improvements",
     )
 
     private fun prefs(c: Context) = c.getSharedPreferences("sift_state", Context.MODE_PRIVATE)
