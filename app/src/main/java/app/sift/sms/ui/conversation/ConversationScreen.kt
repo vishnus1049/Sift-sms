@@ -119,6 +119,8 @@ import app.sift.sms.ui.ThreadViewModel
 import app.sift.sms.ui.common.Avatar
 import app.sift.sms.ui.common.formatTime
 import app.sift.sms.ui.common.TimeBar
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.ui.graphics.luminance
@@ -212,6 +214,7 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
     val selecting = selected.isNotEmpty()
     val selMsgs = messages.filter { it.id in selected }
     var details by remember { mutableStateOf<Message?>(null) }
+    var selectText by remember { mutableStateOf<Message?>(null) } // "Select text": pick part of one message
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -276,6 +279,9 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                     Box {
                         IconButton(onClick = { selMenu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = selMenu, onDismissRequest = { selMenu = false }, shape = RoundedCornerShape(16.dp)) {
+                            if (selMsgs.size == 1) DropdownMenuItem(text = { Text("Select text") }, onClick = {
+                                selMenu = false; selectText = selMsgs.first(); selected = emptySet()
+                            })
                             DropdownMenuItem(text = { Text("Select all") }, onClick = { selMenu = false; selected = messages.map { it.id }.toSet() })
                             DropdownMenuItem(text = { Text("Export as PDF") }, enabled = !exporting, onClick = {
                                 selMenu = false; val ids = selected; selected = emptySet(); startPdf(null, null, ids)
@@ -445,6 +451,24 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
             }
         }
         }
+    }
+
+    selectText?.let { m ->
+        // Android's own text selection: drag the handles, then Copy / Share / Select all (Translate if installed).
+        AlertDialog(
+            onDismissRequest = { selectText = null },
+            title = { Text("Select text") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text("Drag the handles to choose part of the message.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(12.dp))
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(m.body, fontSize = 18.sp, lineHeight = 26.sp)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectText = null }) { Text("Done") } },
+        )
     }
 
     details?.let { m ->
