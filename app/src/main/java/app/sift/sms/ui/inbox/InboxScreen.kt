@@ -867,6 +867,8 @@ private fun ConversationRow(
                 )
             }
             Spacer(Modifier.height(if (dn.ordinal <= ListDensity.COMPACT.ordinal) 1.dp else 4.dp))
+            // Fixed blue in every theme (Onyx/Mono/B&W primaries are white or grey); draft stays red.
+            val schedColor = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF8AB4F8) else Color(0xFF1A73E8)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (draft != null) Text(
                     buildAnnotatedString {
@@ -878,9 +880,9 @@ private fun ConversationRow(
                 ) else if (scheduled.isNotEmpty()) Text(
                     // Like WhatsApp: a chat with a message waiting to go out says so in the list (soonest first).
                     buildAnnotatedString {
-                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)) { append("Scheduled: ") }
+                        withStyle(SpanStyle(color = schedColor, fontWeight = FontWeight.SemiBold)) { append("Scheduled: ") }
                         append(scheduled.first().body.replace('\n', ' '))
-                        if (scheduled.size > 1) withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(" · +${scheduled.size - 1} more") }
+                        if (scheduled.size > 1) withStyle(SpanStyle(color = schedColor)) { append(" · +${scheduled.size - 1} more") }
                     },
                     Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = dn.body,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -892,8 +894,8 @@ private fun ConversationRow(
                 if (draft != null && scheduled.isNotEmpty()) {
                     // Draft wins the line; a small clock + count says messages are also scheduled.
                     Spacer(Modifier.width(8.dp))
-                    Icon(Icons.Outlined.Schedule, "${scheduled.size} scheduled", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("${scheduled.size}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 2.dp))
+                    Icon(Icons.Outlined.Schedule, "${scheduled.size} scheduled", Modifier.size(14.dp), tint = schedColor)
+                    Text("${scheduled.size}", fontSize = 12.sp, color = schedColor, modifier = Modifier.padding(start = 2.dp))
                 }
                 if (unread) {
                     Spacer(Modifier.width(10.dp))
