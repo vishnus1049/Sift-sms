@@ -107,8 +107,8 @@ fun SearchScreen(onBack: () -> Unit, openThread: (Long) -> Unit) {
     var focusedOnce by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (!focusedOnce) { focus.requestFocus(); focusedOnce = true } } // keyboard only on first open
     LaunchedEffect(q) {
-        if (SearchCache.query == q.trim() && SearchCache.results != null) { results = SearchCache.results!!; return@LaunchedEffect }
-        delay(250)
+        // Coming back: show the cached results at once, then refresh quietly (new messages appear, scroll stays).
+        if (SearchCache.query == q.trim() && SearchCache.results != null) results = SearchCache.results!! else delay(250)
         results = repo.search(q.trim())
         SearchCache.put(q.trim(), results)
     }
