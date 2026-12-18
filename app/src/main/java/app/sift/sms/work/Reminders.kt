@@ -17,6 +17,7 @@ import app.sift.sms.classify.MessageClassifier.Category
 import app.sift.sms.classify.Schedules
 import app.sift.sms.SmsRole
 import app.sift.sms.data.Reminder
+import app.sift.sms.classify.FinanceRules
 import app.sift.sms.notify.Notifier
 import app.sift.sms.sift
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,27 @@ object Reminders {
     }
 
     fun prettyHeader(h: String): String = Extractors.prettyHeader(h)
+
+    /** Billers whose sender IDs don't read well as names. */
+    private val BILLERS = mapOf(
+        "KFONLT" to "KFON", "KFONIN" to "KFON", "KSEBLT" to "KSEB", "KSEBSC" to "KSEB", "KSEBIN" to "KSEB",
+        "AIRBIL" to "Airtel", "AIRTEL" to "Airtel", "JIOPAY" to "Jio", "JIOINF" to "Jio", "BSNLKL" to "BSNL", "BSNLIN" to "BSNL",
+    )
+
+    /** Name to show for a bill / recharge: known biller, else the bank family (MYSBIC → SBI Card), else what was saved. */
+    fun displayTitle(r: Reminder): String {
+        if (r.kind != "BILL" && r.kind != "RECHARGE") return r.title
+        val h = MessageClassifier.parseSender(r.address).header ?: return r.title
+        return BILLERS[h.uppercase()] ?: FinanceRules.family(h) ?: r.title
+    }
+
+    /** "33832" → "₹33,832", "32654.54" → "₹32,654.54" (Indian grouping). Unparseable text is shown as it is. */
+    fun money(amount: String?): String? {
+        if (amount.isNullOrBlank()) return null
+        val v = amount.replace(",", "").trim().toDoubleOrNull() ?: return "₹$amount"
+        val f = java.text.NumberFormat.getNumberInstance(java.util.Locale("en", "IN")).apply { maximumFractionDigits = 2; minimumFractionDigits = 0 }
+        return "₹" + f.format(v)
+    }
 
     private fun amountText(v: Double): String =
         if (v % 1.0 == 0.0) v.toLong().toString() else String.format(java.util.Locale.ENGLISH, "%.2f", v)
@@ -337,8 +359,7 @@ object Reminders {
         0L -> "today"
         1L -> "tomorrow"
         -1L -> "yesterday"
-        in 2..6 -> "in $d days"
-        else -> if (d < 0) "${-d} days ago" else "on ${Extractors.pretty(LocalDate.ofEpochDay(epochDay))}"
+        else -> if (d < 0) "${-d} days ago" else "in $d days" // the date itself is already shown next to it
     }
 }
 
@@ -361,27 +382,27 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
             return Result.success()
         } else if (r.isAppointment) {
             val tok = r.number?.let { "Token $it" }
-            title = "${r.title} ${Reminders.whenText(day)}" + (r.time?.let { " at $it" } ?: "")
+            title = "${Reminders.displayTitle(r)} ${Reminders.whenText(day)}" + (r.time?.let { " at $it" } ?: "")
             text = listOfNotNull(r.route, tok).joinToString(" · ").ifEmpty { "Tap to view the message" }
             // Appointments can reveal health details: the lock screen only says when and the token.
             publicTitle = listOfNotNull("Appointment ${Reminders.whenText(day)}", tok).joinToString(" · ")
         } else if (r.isAutopay) {
-            title = "${r.route ?: "Autopay"} · ₹${r.amount} debits ${Reminders.whenText(day)}"
+            title = "${r.route ?: "Autopay"} · ${Reminders.money(r.amount)} debits ${Reminders.whenText(day)}"
             text = listOfNotNull("Mandate (recurring payment)", r.number).joinToString(" · ")
         } else if (r.isCustom) {
-            title = r.title
+            title = Reminders.displayTitle(r)
             text = listOfNotNull(r.time?.let { "Today at $it" } ?: "Today", r.route).joinToString(" · ")
         } else if (r.isRecharge) {
-            title = "${r.title} due ${Reminders.whenText(day)}"
-            text = "Validity ends ${Reminders.whenText(day)}" + (r.amount?.let { " · last plan ₹$it" } ?: "")
+            title = "${Reminders.displayTitle(r)} due ${Reminders.whenText(day)}"
+            text = "Validity ends ${Reminders.whenText(day)}" + (r.amount?.let { " · last plan ${Reminders.money(it)}" } ?: "")
         } else if (r.isDelivery) {
-            title = "${r.title} ${if (Reminders.daysUntil(day) == 0L) "arriving today" else Reminders.whenText(day)}"
+            title = "${Reminders.displayTitle(r)} ${if (Reminders.daysUntil(day) == 0L) "arriving today" else Reminders.whenText(day)}"
             text = listOfNotNull(r.route, r.number?.let { "Order $it" }).joinToString(" · ").ifEmpty { "Tap to view the message" }
         } else if (r.isBill) {
-            title = "${r.title} bill due ${Reminders.whenText(day)}"
-            text = listOfNotNull(r.amount?.let { "₹$it" }, r.minDue?.let { "min ₹$it" }).joinToString(" · ").ifEmpty { "Tap to view the message" }
+            title = "${Reminders.displayTitle(r)} bill due ${Reminders.whenText(day)}"
+            text = listOfNotNull(Reminders.money(r.amount), Reminders.money(r.minDue)?.let { "min $it" }).joinToString(" · ").ifEmpty { "Tap to view the message" }
         } else {
-            title = "${r.title} ${Reminders.whenText(day)}" + (r.time?.let { " at $it" } ?: "")
+            title = "${Reminders.displayTitle(r)} ${Reminders.whenText(day)}" + (r.time?.let { " at $it" } ?: "")
             text = listOfNotNull(r.route, r.seat?.let { "Seat $it" }, r.pnr?.let { "PNR $it" }).joinToString(" · ")
         }
         Notifier.showReminder(applicationContext, r, title, text, publicTitle)

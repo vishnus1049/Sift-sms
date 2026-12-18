@@ -135,4 +135,16 @@ class AppLogicTest {
         assertEquals(false, Reminders.sameAmount(null, null))
         assertEquals(emptyList<Reminder>(), Reminders.duplicateBills(listOf(bill(1, "A", null, null), bill(2, "B", null, null))))
     }
+
+    @Test fun reminderAmountsUseIndianGrouping() {
+        assertEquals("₹33,832", Reminders.money("33832"))
+        assertEquals("₹32,654.54", Reminders.money("32,654.54"))
+        assertEquals("₹7,230", Reminders.money("7,230.00"))
+        assertEquals(null, Reminders.money(null))
+    }
+
+    @Test fun billNamesAreReadable() {
+        assertEquals("SBI Card", Reminders.displayTitle(bill(1, "AD-MYSBIC-S", "33832", null).copy(title = "Mysbic")))
+        assertEquals("KFON", Reminders.displayTitle(bill(2, "JD-KFONLT-S", null, null).copy(title = "Kfonlt")))
+    }
 }

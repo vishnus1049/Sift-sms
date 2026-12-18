@@ -185,7 +185,7 @@ internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel,
     var ask by remember { mutableStateOf(false) }
     if (ask) AlertDialog(
         onDismissRequest = { ask = false },
-        title = { Text(r.title) },
+        title = { Text(Reminders.displayTitle(r)) },
         text = { Text(r.route ?: "Your reminder") },
         confirmButton = { TextButton(onClick = { vm.deleteReminder(r.smsId); ask = false }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { ask = false }) { Text("Close") } },
@@ -206,7 +206,7 @@ internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel,
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                r.title + (r.amount?.let { " · ₹$it" } ?: ""),
+                Reminders.displayTitle(r) + (Reminders.money(r.amount)?.let { " · $it" } ?: ""),
                 style = MaterialTheme.typography.titleMedium,
                 textDecoration = if (r.done) TextDecoration.LineThrough else null,
             )
@@ -220,7 +220,7 @@ internal fun ReminderRow(r: Reminder, index: Int, count: Int, vm: MainViewModel,
                 else "$pretty${r.time?.let { " · $it" } ?: ""} (${Reminders.whenText(d)})"
             }.orEmpty()
             Text(dateLine, fontSize = 13.sp, color = if (urgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (urgent) FontWeight.SemiBold else FontWeight.Normal)
-            val extra = if (r.isBill) r.minDue?.let { "Minimum due ₹$it" }
+            val extra = if (r.isBill) Reminders.money(r.minDue)?.let { "Minimum due $it" }
             else if (r.isRecharge) null
             else if (r.isCustom) r.route
             else if (r.isAutopay) listOfNotNull("Mandate (recurring payment)", r.number).joinToString(" · ")
