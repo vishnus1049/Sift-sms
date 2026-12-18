@@ -117,7 +117,7 @@ object Notifier {
             @Suppress("MissingPermission")
             NotificationManagerCompat.from(context).notify(threadId.toInt(), buildOtp(
                 context, threadId, address, title, body, result.otp, smsId, copied = false, hideOnLock = hideOtpOnLock,
-                deadline = otpDeadline(context.sift.settings.current.otpNotifClearMin, System.currentTimeMillis()),
+                deadline = otpDeadline(context.sift.settings.current.otpNotifClearMin, System.currentTimeMillis(), app.sift.sms.classify.OtpValidity.minutes(body)),
             ))
             return
         }
@@ -426,7 +426,9 @@ object Notifier {
     private const val OTP_MAX_MS = 24 * 3_600_000L
 
     /** When an OTP notification posted at [now] should clear itself; 0 = never. */
-    fun otpDeadline(minutes: Int, now: Long): Long = if (minutes <= 0) 0L else now + minutes * 60_000L
+    /** Clears after the user's setting, or sooner if the SMS says the code expires sooner. "Never" (0) stays never. */
+    fun otpDeadline(minutes: Int, now: Long, validMin: Int? = null): Long =
+        if (minutes <= 0) 0L else now + minOf(minutes, validMin ?: minutes).coerceAtLeast(1) * 60_000L
 
     fun showOtpCopied(context: Context, threadId: Long, address: String, title: String, body: String, otp: String, smsId: Long?, deadline: Long = 0L) {
         if (!canNotify(context)) return

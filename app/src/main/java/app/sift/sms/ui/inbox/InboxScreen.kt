@@ -302,7 +302,7 @@ private fun OtpStrip(o: OtpItem, more: Int, onMore: () -> Unit, onCopy: () -> Un
                 onCopy()
             }) { Icon(Icons.Default.ContentCopy, "Copy OTP", Modifier.size(20.dp)) }
         }
-        TimeBar(o.date, 10 * 60_000L, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        TimeBar(o.date, o.window, color = MaterialTheme.colorScheme.onPrimaryContainer)
       }
     }
 }
@@ -471,17 +471,17 @@ private fun MessagesPage(
             items(MsgTab.entries.size) { i ->
                 val t = MsgTab.entries[i]
                 val hasUnread = listFor(t).any { it.unread > 0 } ||
-                    (t == MsgTab.OTP && otps.any { System.currentTimeMillis() - it.date < 10 * 60_000L })
+                    (t == MsgTab.OTP && otps.any { System.currentTimeMillis() - it.date < it.window })
                 PillTab(t.label, selected = pager.currentPage == i, dot = hasUnread) { scope.launch { pager.animateScrollToPage(i) } }
             }
         }
         val curTab = MsgTab.entries[pager.currentPage]
         val chatTab = curTab == MsgTab.PERSONAL || curTab == MsgTab.TRANSACTIONS || curTab == MsgTab.PROMOTIONS
         // Fresh OTP: one-line quick-copy strip on the chat tabs (the OTPs tab shows a big card instead).
-        val freshOtp = otps.firstOrNull()?.takeIf { System.currentTimeMillis() - it.date < 10 * 60_000L }
+        val freshOtp = otps.firstOrNull()?.takeIf { System.currentTimeMillis() - it.date < it.window }
         var copiedOtp by rememberSaveable { mutableStateOf(-1L) }
         if (chatTab && freshOtp != null && copiedOtp != freshOtp.messageId) {
-            val more = otps.drop(1).count { System.currentTimeMillis() - it.date < 10 * 60_000L }
+            val more = otps.drop(1).count { System.currentTimeMillis() - it.date < it.window }
             OtpStrip(
                 freshOtp, more, onMore = { scope.launch { pager.animateScrollToPage(MsgTab.OTP.ordinal) } },
                 onCopy = { copiedOtp = freshOtp.messageId }, onOpen = { PendingFocus.set(freshOtp.threadId, freshOtp.messageId); openThread(freshOtp.threadId) },
@@ -994,7 +994,7 @@ private fun OtpSelectionBar(count: Int, allSelected: Boolean, onClose: () -> Uni
 private fun OtpHero(o: OtpItem, now: Long, onOpen: () -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val minsLeft = ((10 * 60_000L - (now - o.date)) / 60_000L + 1).coerceIn(1, 10)
+    val minsLeft = ((o.window - (now - o.date) + 59_999L) / 60_000L).coerceAtLeast(1)
     Surface(border = app.sift.sms.ui.theme.wireStroke(), 
         onClick = onOpen, shape = RoundedCornerShape(28.dp), color = scheme.primaryContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1021,7 +1021,7 @@ private fun OtpHero(o: OtpItem, now: Long, onOpen: () -> Unit, onDelete: () -> U
                     Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Delete")
                 }
             }
-            TimeBar(o.date, 10 * 60_000L, Modifier.padding(top = 14.dp), color = scheme.onPrimaryContainer)
+            TimeBar(o.date, o.window, Modifier.padding(top = 14.dp), color = scheme.onPrimaryContainer)
         }
     }
 }
@@ -1046,7 +1046,7 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
     // Ticks every 20 s so the hero card's "expires in" and its 10-minute window stay current.
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(20_000); now = System.currentTimeMillis() } }
-    val hero = otps.firstOrNull()?.takeIf { !selecting && now - it.date < 10 * 60_000L }
+    val hero = otps.firstOrNull()?.takeIf { !selecting && now - it.date < it.window }
     val grouped = remember(otps, hero) { otps.filter { it.messageId != hero?.messageId }.groupBy { group(it.date) } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
       hero?.let { h -> item(key = "hero") { OtpHero(h, now, onOpen = { onOpen(h) }, onDelete = { onDelete(h) }) } }
@@ -1056,7 +1056,7 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
                 modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 2.dp))
         }
         items(list, key = { it.messageId }, contentType = { "otp" }) { o ->
-            val fresh = now - o.date < 10 * 60_000L // other OTPs from the last 10 min: tinted, with a countdown line
+            val fresh = now - o.date < o.window // other OTPs still valid: tinted, with a countdown line
             val isSel = o.messageId in selected
           Column(Modifier.background(if (fresh && !isSel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent)) {
             Row(
@@ -1094,7 +1094,7 @@ private fun OtpList(otps: List<OtpItem>, selected: Set<Long>, onOpen: (OtpItem) 
                     Icon(Icons.Default.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Copy")
                 }
             }
-            if (fresh) TimeBar(o.date, 10 * 60_000L)
+            if (fresh) TimeBar(o.date, o.window)
             else HorizontalDivider(Modifier.padding(horizontal = 20.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
           }
         }

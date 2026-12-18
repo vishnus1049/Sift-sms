@@ -80,7 +80,10 @@ data class OtpItem(
     val otp: String,
     val body: String,
     val date: Long,
-)
+) {
+    /** How long the code is valid (from the SMS text, else 10 min). */
+    val window: Long by lazy { app.sift.sms.classify.OtpValidity.windowMs(body) }
+}
 
 data class SimInfo(val subId: Int, val slot: Int, val carrier: String) {
     /** "SIM 1 · Airtel" */
