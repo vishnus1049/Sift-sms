@@ -158,6 +158,12 @@ import app.sift.sms.data.FinanceOverview
 import app.sift.sms.data.OtpItem
 import app.sift.sms.data.StarredMessage
 import app.sift.sms.data.Txn
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import app.sift.sms.data.FinanceMath
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import app.sift.sms.notify.Notifier
 import app.sift.sms.ui.MainViewModel
 import app.sift.sms.ui.common.Avatar
@@ -1179,6 +1185,12 @@ private fun FinancePage(vm: MainViewModel, openThread: (Long) -> Unit, openSetti
     }
 }
 
+/** Save-as picker limited to this phone (no cloud), for the Finance CSV. */
+private class LocalOnlyCsv : androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv") {
+    override fun createIntent(context: android.content.Context, input: String) =
+        super.createIntent(context, input).putExtra(android.content.Intent.EXTRA_LOCAL_ONLY, true)
+}
+
 private val FIN_TABS = listOf("Overview", "Transactions", "Accounts", "Bills")
 
 @Composable
@@ -1194,6 +1206,7 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
     var filter by rememberSaveable { mutableIntStateOf(0) } // 0 all, 1 spent, 2 received
     var catFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    var showInactive by rememberSaveable { mutableStateOf(false) }
     val cardIds = remember(f) { f.cards.map { it.smsId }.toSet() }
     val bills = upcoming.filter { (it.isBill || it.isRecharge) && it.smsId !in cardIds }
     val autopays = upcoming.filter { it.isAutopay }
@@ -1219,10 +1232,12 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
             2 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
                 if (f.accounts.isEmpty()) item { EmptyState(Art.FINANCE, "No accounts yet", "Bank, card and UPI SMS will add your accounts here.") }
                 else {
-                    val bank = f.accounts.filter { !it.isCard && !it.isWallet }.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }
-                    val wallets = f.accounts.filter { it.isWallet && !it.isCard }.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }
-                    val debitCards = f.accounts.filter { it.isCard && !it.isCredit }.sortedByDescending { it.lastActivity }
-                    val creditCards = f.accounts.filter { it.isCredit }.sortedByDescending { it.lastActivity }
+                    // No SMS for 90+ days: folded under "Inactive accounts" so the list stays short.
+                    val (inactive, active) = f.accounts.partition { FinanceMath.isInactive(it) }
+                    val bank = active.filter { !it.isCard && !it.isWallet }.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }
+                    val wallets = active.filter { it.isWallet && !it.isCard }.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }
+                    val debitCards = active.filter { it.isCard && !it.isCredit }.sortedByDescending { it.lastActivity }
+                    val creditCards = active.filter { it.isCredit }.sortedByDescending { it.lastActivity }
                     item { BalanceHeader(f, prefs.showBalance, onToggle = { vm.updatePrefs { p -> p.copy(showBalance = !p.showBalance) } }) }
                     listOf(
                         Triple("Accounts", Icons.Outlined.AccountBalance, bank),
@@ -1232,6 +1247,23 @@ private fun FinanceContent(f: FinanceOverview, openThread: (Long) -> Unit, vm: M
                     ).filter { it.third.isNotEmpty() }.forEach { (label, icon, list) ->
                         item(key = "sec$label") { AccountSection(label, icon) }
                         items(list, key = { it.key }) { a -> AccountRow(a, prefs.showBalance) { openAccount(a.key) } }
+                    }
+                    if (inactive.isNotEmpty()) {
+                        item(key = "inactiveHeader") {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { showInactive = !showInactive }.padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Inactive accounts (${inactive.size})", style = MaterialTheme.typography.titleMedium)
+                                    Text("No SMS in the last ${FinanceMath.INACTIVE_DAYS} days", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Icon(if (showInactive) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (showInactive) "Hide" else "Show")
+                            }
+                        }
+                        if (showInactive) items(inactive.sortedByDescending { it.balanceAt.coerceAtLeast(it.lastActivity) }, key = { "in" + it.key }) { a ->
+                            AccountRow(a, prefs.showBalance) { openAccount(a.key) }
+                        }
                     }
                     item { PrivacyNote() }
                 }
@@ -1319,56 +1351,82 @@ private fun PrivacyNote() {
 
 @Composable
 private fun FinanceOverviewTab(f: FinanceOverview, openTxn: (Txn) -> Unit, onCategory: (String) -> Unit, onSeeAll: () -> Unit) {
+    val ctx = LocalContext.current
     val zone = java.time.ZoneId.systemDefault()
-    val monthStart = remember { LocalDate.now().withDayOfMonth(1).atStartOfDay(zone).toInstant().toEpochMilli() }
-    val byCategory = remember(f) {
-        f.txns.filter { it.debit && it.date >= monthStart && Categories.countsAsSpending(it.category) }
-            .filter { it.isInr }.groupBy { it.category }.mapValues { e -> e.value.sumOf { it.amount } }
-            .entries.sortedByDescending { it.value }
-    }
-    val months = remember(f) {
-        val now = LocalDate.now().withDayOfMonth(1)
-        (3 downTo 0).map { back ->
-            val m = now.minusMonths(back.toLong())
-            val from = m.atStartOfDay(zone).toInstant().toEpochMilli()
-            val to = m.plusMonths(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            m to f.txns.filter { it.debit && it.isInr && it.date in from until to && Categories.countsAsSpending(it.category) }.sumOf { it.amount }
+    val all = remember(f) { FinanceMath.months().map { FinanceMath.month(f.txns, it, zone) } } // [0] = this month
+    var back by rememberSaveable { mutableIntStateOf(0) } // months back from this one (‹ ›)
+    val cur = all[back]
+    val prev = all.getOrNull(back + 1)
+    val monthName = cur.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+    val title = if (cur.month.year == java.time.Year.now().value) monthName else "$monthName ${cur.month.year}"
+    val months = remember(all) { all.reversed().map { it.month.atDay(1) to it.spent } }
+    val onCard = MaterialTheme.colorScheme.onPrimaryContainer
+    // CSV of the month shown; saved only to this phone (cloud locations hidden), Finance lock already applies.
+    val csvScope = rememberCoroutineScope()
+    val csvLauncher = rememberLauncherForActivityResult(LocalOnlyCsv()) { uri ->
+        if (uri != null) csvScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(FinanceMath.csv(cur.txns, zone).toByteArray()) } != null }.getOrDefault(false)
+            }
+            Toast.makeText(ctx, if (ok) "Saved ${cur.txns.size} transactions" else "Couldn't save the file", Toast.LENGTH_SHORT).show()
         }
     }
-    val month = LocalDate.now().month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-    val onCard = MaterialTheme.colorScheme.onPrimaryContainer
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item {
             Surface(border = app.sift.sms.ui.theme.wireStroke(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Column(Modifier.padding(22.dp)) {
-                    Text("Spent in $month", color = onCard, fontSize = 14.sp)
-                    Text(rupees(f.monthSpent), style = MaterialTheme.typography.displaySmall, color = onCard)
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                        Column {
-                            Text("Received", fontSize = 12.sp, color = onCard.copy(alpha = 0.75f))
-                            Text(rupees(f.monthReceived), fontWeight = FontWeight.SemiBold, color = onCard)
+                Column(Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 22.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { back++ }, enabled = back < all.lastIndex) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous month", tint = onCard.copy(alpha = if (back < all.lastIndex) 1f else 0.3f))
                         }
-                        Column {
-                            Text("Last month spent", fontSize = 12.sp, color = onCard.copy(alpha = 0.75f))
-                            Text(rupees(f.lastMonthSpent), fontWeight = FontWeight.SemiBold, color = onCard)
+                        Text("Spent in $title", color = onCard, fontSize = 14.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        IconButton(onClick = { back-- }, enabled = back > 0) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month", tint = onCard.copy(alpha = if (back > 0) 1f else 0.3f))
                         }
+                        IconButton(onClick = {
+                            if (cur.txns.isEmpty()) Toast.makeText(ctx, "No transactions in $title", Toast.LENGTH_SHORT).show()
+                            else csvLauncher.launch("Sift transactions ${cur.month}.csv")
+                        }) { Icon(Icons.Outlined.FileDownload, "Export $title as CSV", tint = onCard) }
                     }
-                    Text(
-                        "Worked out from bank SMS, so some payments may be missed or counted twice. Most banks don't send SMS for payments of ₹500 or less, so these may be missing.",
-                        fontSize = 11.sp, color = onCard.copy(alpha = 0.7f), modifier = Modifier.padding(top = 10.dp),
-                    )
+                    Column(Modifier.padding(horizontal = 12.dp)) {
+                        Text(rupees(cur.spent), style = MaterialTheme.typography.displaySmall, color = onCard)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                            Column {
+                                Text("Received", fontSize = 12.sp, color = onCard.copy(alpha = 0.75f))
+                                Text(rupees(cur.received), fontWeight = FontWeight.SemiBold, color = onCard)
+                            }
+                            if (prev != null) Column {
+                                Text("${prev.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} spent", fontSize = 12.sp, color = onCard.copy(alpha = 0.75f))
+                                Text(rupees(prev.spent), fontWeight = FontWeight.SemiBold, color = onCard)
+                            }
+                        }
+                        Text(
+                            "Worked out from bank SMS, so some payments may be missed or counted twice. Most banks don't send SMS for payments of ₹500 or less, so these may be missing.",
+                            fontSize = 11.sp, color = onCard.copy(alpha = 0.7f), modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
                 }
             }
         }
-        if (byCategory.isNotEmpty()) {
-            item { FinSectionTitle("Where it went in $month") }
-            val top = byCategory.first().value
-            items(byCategory, key = { "cat" + it.key }) { (cat, amt) ->
+        if (cur.byCategory.isNotEmpty()) {
+            item { FinSectionTitle("Where it went in $monthName") }
+            val top = cur.byCategory.first().second
+            items(cur.byCategory, key = { "cat" + it.first }) { (cat, amt) ->
                 CategoryBar(cat, amt, amt / top, selected = false) { onCategory(cat) }
             }
         }
-        if (months.any { it.second > 0 }) item { MonthlyTrend(months) }
+        if (cur.topPayees.isNotEmpty()) {
+            item { FinSectionTitle("Top payees") }
+            items(cur.topPayees, key = { "payee" + it.name }) { p ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (p.count > 1) "${p.count}× " else "", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(rupees(p.amount), fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        if (months.any { it.second > 0 }) item { MonthlyTrend(months, selected = cur.month.atDay(1)) { m -> back = all.indexOfFirst { it.month.atDay(1) == m }.coerceAtLeast(0) } }
         item {
             Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Latest transactions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -1459,7 +1517,7 @@ private fun CategoryBar(cat: String, amount: Double, fraction: Double, selected:
 }
 
 @Composable
-private fun MonthlyTrend(months: List<Pair<LocalDate, Double>>) {
+private fun MonthlyTrend(months: List<Pair<LocalDate, Double>>, selected: LocalDate? = null, onPick: (LocalDate) -> Unit = {}) {
     val scheme = MaterialTheme.colorScheme
     val max = months.maxOf { it.second }.coerceAtLeast(1.0)
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
@@ -1467,8 +1525,8 @@ private fun MonthlyTrend(months: List<Pair<LocalDate, Double>>) {
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
             months.forEachIndexed { i, (m, amt) ->
-                val current = i == months.lastIndex
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                val current = if (selected != null) m == selected else i == months.lastIndex
+                Column(Modifier.weight(1f).clickable { onPick(m) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(compactRupees(amt), fontSize = 11.sp, color = scheme.onSurfaceVariant, maxLines = 1)
                     Spacer(Modifier.height(4.dp))
                     Box(

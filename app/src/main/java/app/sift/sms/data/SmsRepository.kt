@@ -597,7 +597,7 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
     }
 
     /** Accounts, cards and transactions parsed from bank/UPI SMS of the last [days] days. */
-    suspend fun finance(days: Int = 120): FinanceOverview = withContext(Dispatchers.IO) {
+    suspend fun finance(days: Int = 130): FinanceOverview = withContext(Dispatchers.IO) {
         if (!has(Manifest.permission.READ_SMS)) return@withContext FinanceOverview(0.0, 0.0, 0.0, emptyList(), emptyList())
         val monthStart = java.time.LocalDate.now().withDayOfMonth(1)
         val zone = java.time.ZoneId.systemDefault()
