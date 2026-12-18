@@ -1,5 +1,6 @@
 package app.sift.sms.classify
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,4 +39,33 @@ class SafetyTipsTest {
 
     @Test fun otpIsNotATip() = assertFalse(tip("AD-HDFCBK-S",
         "482913 is your OTP for login. Never share it with anyone. Beware of fraud calls."))
+
+    @Test fun traiDndAdviceWithGovLinksIsATip() = assertTrue(tip("JM-TRAIND-G",
+        "സ്പാം കോളുകൾ കൊണ്ട് ബുദ്ധിമുട്ടുന്നുണ്ടോ? TRAI DND ആപ്പിൽ സ്പാം റിപ്പോർട്ട് ചെയ്യൂ. TRAI DND ആപ്പിൽ റിപ്പോർട്ട് ചെയ്യുന്നത് എളുപ്പവും വേഗത്തിലുള്ളതുമാണ്. ഇന്ന് തന്നെ ഇൻസ്റ്റാൾ ചെയ്യൂ. ആൻഡ്രോയിഡ്: https://link.trai.gov.in/98e95436 ഐഒഎസ്: https://link.trai.gov.in/c95bcef1"))
+
+    @Test fun govSenderWithNonGovLinkIsNotATip() = assertFalse(tip("JM-TRAIND-G",
+        "Report spam in the TRAI DND app. Beware of fraud. Install: https://trai-dnd.example.com/app"))
+
+    private val ndma1 = "അടുത്ത 3 മണിക്കൂറിൽ ആലപ്പുഴ,കോട്ടയം,എറണാകുളം ജില്ലകളിൽ ഒറ്റപ്പെട്ടയിടങ്ങളിൽ ഇടിമിന്നലോട് കൂടിയ ഇടത്തരം മഴയ്ക്കും 50 kmph വരെ വേഗതയിൽ ശക്തമായ കാറ്റിനും സാധ്യത. 25.11.2026; 02.50 pm; IMD -KSDMA"
+    private val ndma2 = "എറണാകുളം ജില്ലയിൽ ഒറ്റപ്പെട്ടയിടങ്ങളിൽ ഇടിമിന്നലോട് കൂടിയ ഇടത്തരം മഴയ്ക്കും 50 kmph വരെ വേഗതയിൽ ശക്തമായ കാറ്റിനും സാധ്യത. 02.12.2026; 07.30 pm"
+
+    @Test fun ndmaWeatherAlerts() {
+        assertTrue(WeatherAlerts.isAlert(MessageClassifier.parseSender("JG-NDMAEW-G"), ndma1))
+        assertTrue(WeatherAlerts.isAlert(MessageClassifier.parseSender("JA-NDMAEW-G"), ndma2)) // no "IMD" line
+    }
+
+    @Test fun weatherWordsFromNonGovSenderAreNotAnAlert() {
+        assertFalse(WeatherAlerts.isAlert(MessageClassifier.parseSender("JD-JIOMRT-P"), "Rain sale! Thunderstorm of offers, heavy rain of discounts"))
+        assertFalse(WeatherAlerts.isAlert(MessageClassifier.parseSender("+919876543210"), ndma1))
+    }
+
+    @Test fun weatherAlertGoesStaleAfterSixHours() {
+        assertTrue(WeatherAlerts.isFresh(sentAt = 0L, now = 5 * 3_600_000L))
+        assertFalse(WeatherAlerts.isFresh(sentAt = 0L, now = 7 * 3_600_000L))
+    }
+
+    @Test fun governmentSenderNames() {
+        assertEquals("Disaster alerts (NDMA)", FinanceRules.knownName("NDMAEW"))
+        assertEquals("TRAI", FinanceRules.knownName("TRAIND"))
+    }
 }

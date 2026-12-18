@@ -19,10 +19,15 @@ object SafetyTips {
         Regex("""cybercrime\.gov\.in""", RegexOption.IGNORE_CASE),
         Regex("""\bstay\s+alert\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:bank|police|government)\s+(?:officials?|staff|employees?)\b""", RegexOption.IGNORE_CASE),
-        Regex("തട്ടിപ്പ്"),   // fraud
+        Regex("തട്ടിപ്പ"),    // fraud (stem: തട്ടിപ്പ്, തട്ടിപ്പാണ്…)
         Regex("പങ്കിടരുത്"),  // don't share
         Regex("ശ്രദ്ധിക്കുക"), // beware
+        Regex("""\bspam\b""", RegexOption.IGNORE_CASE),
+        Regex("സ്പാം"),        // spam
+        Regex("""\bDND\b"""),
     )
+    /** Government (-G) senders may link to official .gov.in sites (e.g. link.trai.gov.in). */
+    private val GOV_LINK = Regex("""(?:https?://)?(?:[a-z0-9-]+\.)*gov\.in\S*""", RegexOption.IGNORE_CASE)
     private val OFFICIAL_SITES = Regex("""(?:https?://)?(?:www\.)?(?:cybercrime\.gov\.in|sancharsaathi\.gov\.in)\S*""", RegexOption.IGNORE_CASE)
     private val LINK = Regex("""https?://|www\.|\b[a-z0-9-]+\.(?:in|com|co|ly|me|io|net|org|link)/""", RegexOption.IGNORE_CASE)
 
@@ -34,7 +39,9 @@ object SafetyTips {
         if (result.category == MessageClassifier.Category.TRANSACTION || result.category == MessageClassifier.Category.BILL ||
             result.category == MessageClassifier.Category.OTP
         ) return false
-        if (LINK.containsMatchIn(OFFICIAL_SITES.replace(body, ""))) return false
+        val gov = sender.suffix == MessageClassifier.TraiSuffix.GOVERNMENT
+        val rest = (if (gov) GOV_LINK else OFFICIAL_SITES).replace(body, "")
+        if (LINK.containsMatchIn(rest)) return false
         return PHRASES.count { it.containsMatchIn(body) } >= 2
     }
 }

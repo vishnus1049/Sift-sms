@@ -883,9 +883,17 @@ private fun ConversationRow(c: Conversation, isSelected: Boolean, onClick: () ->
                 }
             }
             val tip = remember(c.threadId, c.snippet, c.scam) { app.sift.sms.classify.SafetyTips.isTip(c.sender, c.snippet, c.result, c.scam) }
+            val weather = remember(c.threadId, c.snippet) { app.sift.sms.classify.WeatherAlerts.isAlert(c.sender, c.snippet) } &&
+                app.sift.sms.classify.WeatherAlerts.isFresh(c.date)
             if (c.scam != null) {
                 Spacer(Modifier.height(6.dp))
                 ScamChip()
+            } else if (weather) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "⚠ Weather alert", fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                    color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFFFC46B) else Color(0xFF8A4B00),
+                )
             } else if (tip) {
                 Spacer(Modifier.height(6.dp))
                 Text(

@@ -117,6 +117,7 @@ import app.sift.sms.ui.ThreadViewModel
 import app.sift.sms.ui.common.Avatar
 import app.sift.sms.ui.common.formatTime
 import app.sift.sms.ui.common.TimeBar
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.Snackbar
@@ -721,6 +722,11 @@ private fun RichCard(m: Message) {
         val sender = MessageClassifier.parseSender(m.address)
         if (m.isMms || sender.type != MessageClassifier.SenderType.BUSINESS) return@remember null
         if (m.result.category == Category.OTP) return@remember null
+        if (app.sift.sms.classify.WeatherAlerts.isAlert(sender, m.body)) {
+            val at = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(m.date))
+            return@remember if (app.sift.sms.classify.WeatherAlerts.isFresh(m.date)) Triple("WEATHER", "Weather alert", "From the disaster management authority · issued $at")
+            else Triple("WEATHER_OLD", "Older alert", "Issued ${Extractors.pretty(Instant.ofEpochMilli(m.date).atZone(ZoneId.systemDefault()).toLocalDate())} $at · may no longer apply")
+        }
         if (app.sift.sms.classify.SafetyTips.isTip(sender, m.body, m.result, m.scam)) {
             val who = app.sift.sms.classify.FinanceRules.knownName(sender.header) ?: "the government"
             return@remember Triple("SAFETY", "Safety tip from $who", "Genuine banks and officials never ask for your OTP, PIN or CVV")
@@ -762,19 +768,33 @@ private fun RichCard(m: Message) {
     } ?: return
     // Safety tips use a fixed calm blue in every theme (never red: it's advice, not a warning).
     val safety = card.first == "SAFETY"
+    val weather = card.first == "WEATHER"
+    val oldWeather = card.first == "WEATHER_OLD"
+    val fixed = safety || weather // fixed colours in every theme
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val wire = app.sift.sms.ui.theme.LocalWireframe.current
     val bg = when {
-        !safety -> MaterialTheme.colorScheme.tertiaryContainer
+        oldWeather -> MaterialTheme.colorScheme.surfaceVariant
+        !fixed -> MaterialTheme.colorScheme.tertiaryContainer
         wire -> MaterialTheme.colorScheme.background
+        weather -> if (dark) AlertAmberDarkBg else AlertAmberLightBg
         dark -> SafetyBlueDarkBg
         else -> SafetyBlueLightBg
     }
-    val fg = if (!safety) MaterialTheme.colorScheme.onTertiaryContainer else if (dark) SafetyBlueDarkFg else SafetyBlueLightFg
-    val border = if (safety && wire) androidx.compose.foundation.BorderStroke(1.dp, fg) else app.sift.sms.ui.theme.wireStroke()
+    val fg = when {
+        oldWeather -> MaterialTheme.colorScheme.onSurfaceVariant
+        !fixed -> MaterialTheme.colorScheme.onTertiaryContainer
+        weather -> if (dark) AlertAmberDarkFg else AlertAmberLightFg
+        dark -> SafetyBlueDarkFg
+        else -> SafetyBlueLightFg
+    }
+    val border = if (fixed && wire) androidx.compose.foundation.BorderStroke(1.dp, fg) else app.sift.sms.ui.theme.wireStroke()
     Surface(border = border, shape = RoundedCornerShape(16.dp), color = bg, modifier = Modifier.padding(bottom = 8.dp)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (safety) Icons.Outlined.Shield else reminderIcon(card.first), null, tint = fg)
+            Icon(
+                when { safety -> Icons.Outlined.Shield; weather || oldWeather -> Icons.Outlined.WarningAmber; else -> reminderIcon(card.first) },
+                null, tint = fg,
+            )
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(card.second, fontWeight = FontWeight.SemiBold, color = fg)
@@ -865,6 +885,10 @@ private fun PdfScopeDialog(onDismiss: () -> Unit, onPick: (Long?, Long?) -> Unit
 
 private const val UNDO_MS = 6_000L
 
+private val AlertAmberLightBg = Color(0xFFFFF0D6)
+private val AlertAmberLightFg = Color(0xFF6B3A00)
+private val AlertAmberDarkBg = Color(0xFF4A3000)
+private val AlertAmberDarkFg = Color(0xFFFFDDB3)
 private val SafetyBlueLightBg = Color(0xFFE3F0FF)
 private val SafetyBlueLightFg = Color(0xFF0B3D91)
 private val SafetyBlueDarkBg = Color(0xFF12305A)

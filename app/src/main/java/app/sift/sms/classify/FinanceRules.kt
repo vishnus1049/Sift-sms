@@ -66,6 +66,8 @@ object FinanceRules {
     private val BILLERS = mapOf(
         "KFONLT" to "KFON", "KFONIN" to "KFON", "KSEBLT" to "KSEB", "KSEBSC" to "KSEB", "KSEBIN" to "KSEB",
         "AIRBIL" to "Airtel", "AIRTEL" to "Airtel", "JIOPAY" to "Jio", "JIOINF" to "Jio", "BSNLKL" to "BSNL", "BSNLIN" to "BSNL",
+        // Government
+        "NDMAEW" to "Disaster alerts (NDMA)", "TRAIND" to "TRAI",
     )
 
     /** A readable name for a known bank / card / wallet / biller sender ID, else null (never a guess). */
