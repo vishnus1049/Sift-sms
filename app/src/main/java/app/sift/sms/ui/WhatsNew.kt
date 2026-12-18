@@ -27,7 +27,7 @@ import androidx.core.content.pm.PackageInfoCompat
  */
 object WhatsNew {
     /** Version code these notes were written for. Bump together with [NOTES]. */
-    const val NOTES_FOR = 63
+    const val NOTES_FOR = 65
 
     val NOTES = listOf(
         "Scam protection: possible scams go to Spam, safety tips and weather alerts stand out",
@@ -35,6 +35,8 @@ object WhatsNew {
         "Bank and biller names instead of sender codes",
         "OTP notifications clear themselves after 5 minutes",
         "New themes and icons, Select all, Mute and Move for several chats",
+        "Finance: browse past months, top payees, export a month as CSV",
+        "Tap bank helpline numbers to call, Mark as unread, select part of a message",
         "Export a chat as PDF",
         "Plus many bug fixes and speed improvements",
     )
