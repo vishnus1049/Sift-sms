@@ -240,7 +240,7 @@ object Extractors {
     )
 
     fun prettyHeader(header: String): String =
-        BANKS[header.uppercase()] ?: BANKS[header]
+        BANKS[header.uppercase()] ?: BANKS[header] ?: FinanceRules.knownName(header)
             // Already a readable name (RCS display name, renamed sender): keep it.
             ?: header.takeIf { h -> h.any { it == ' ' } || h.any(Char::isLowerCase) }
             ?: header.lowercase().replaceFirstChar { it.uppercase() }

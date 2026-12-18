@@ -57,7 +57,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
             val tab = app.db.meta().override(threadId)?.tab
                 ?.let { runCatching { MessageClassifier.Tab.valueOf(it) }.getOrNull() }
                 ?: MessageClassifier.tabFor(sender, body)
-            val title = app.repo.customSenderName(address)?.takeIf { sender.type == MessageClassifier.SenderType.BUSINESS }
+            val title = app.repo.businessName(address, sender)?.takeIf { sender.type == MessageClassifier.SenderType.BUSINESS }
                 ?: sender.header ?: app.repo.contactName(address) ?: address
             val prefs = app.settings.current
 

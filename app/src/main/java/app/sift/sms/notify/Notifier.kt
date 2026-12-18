@@ -373,6 +373,12 @@ object Notifier {
                 setViewVisibility(R.id.otp_delete, android.view.View.GONE)
             }
         }
+        val left = deadline - System.currentTimeMillis()
+        if (deadline > 0L && left > 0L) collapsed.apply {
+            setViewVisibility(R.id.otp_timer, android.view.View.VISIBLE)
+            setChronometer(R.id.otp_timer, android.os.SystemClock.elapsedRealtime() + left, "· %s", true)
+            setChronometerCountDown(R.id.otp_timer, true)
+        }
         val expanded = RemoteViews(context.packageName, R.layout.notif_otp_expanded).apply {
             setTextViewText(R.id.exp_title, "OTP $otp · $title")
             setTextViewText(R.id.exp_body, body)
@@ -391,7 +397,6 @@ object Notifier {
             .setCustomBigContentView(expanded)
             .setCustomHeadsUpContentView(collapsed)
         // Clears itself at the deadline; Android shows a live countdown in the header (no updates from us).
-        val left = deadline - System.currentTimeMillis()
         if (deadline > 0L && left > 0L) {
             b.setTimeoutAfter(left).setWhen(deadline).setShowWhen(true).setUsesChronometer(true)
             if (Build.VERSION.SDK_INT >= 24) b.setChronometerCountDown(true)
