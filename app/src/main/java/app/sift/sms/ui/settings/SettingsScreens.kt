@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PhonelinkLock
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
@@ -165,12 +166,23 @@ private fun BackupNotice() {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.Top) {
+                Icon(Icons.Outlined.CloudOff, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("No cloud backup, by design", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "To keep your messages private, Sift has no internet access, so it never uploads anything. Backups are saved only to this phone, SD card or USB drive. To keep a copy elsewhere, move the file yourself, for example with the Files app.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.PhonelinkLock, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Stays on your phone", fontWeight = FontWeight.SemiBold)
+                    Text("Your phone's backup still covers messages", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Backups are saved to a file on this phone, SD card or USB drive. Sift has no internet permission, so it never uploads your messages to any cloud or server.",
+                        "SMS and MMS are stored by Android, not inside Sift, so your phone's Google backup (SMS & MMS) includes them if it's turned on. Sift's reminders, rules and settings are only in Sift's own backup.",
                         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
