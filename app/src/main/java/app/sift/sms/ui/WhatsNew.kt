@@ -40,14 +40,23 @@ object WhatsNew {
 
     private fun prefs(c: Context) = c.getSharedPreferences("sift_state", Context.MODE_PRIVATE)
 
+    enum class Decision { SHOW, MARK_SEEN, NOTHING }
+
+    /** Pure rule (unit-tested): show once per notes version, only after an update, never on a fresh install. */
+    fun decide(seen: Long, installedCode: Long, notesFor: Int, freshInstall: Boolean): Decision = when {
+        seen >= notesFor || installedCode < notesFor -> Decision.NOTHING
+        freshInstall -> Decision.MARK_SEEN // nothing is "new" to a new user
+        else -> Decision.SHOW
+    }
+
     fun shouldShow(c: Context): Boolean {
         val info = runCatching { c.packageManager.getPackageInfo(c.packageName, 0) }.getOrNull() ?: return false
-        val code = PackageInfoCompat.getLongVersionCode(info)
-        val seen = prefs(c).getLong("whats_new_seen", -1L)
-        if (seen >= NOTES_FOR || code < NOTES_FOR) return false
-        // Fresh install: nothing is "new" to this user, so remember it and stay quiet.
-        if (info.firstInstallTime == info.lastUpdateTime) { markSeen(c); return false }
-        return true
+        val d = decide(
+            prefs(c).getLong("whats_new_seen", -1L), PackageInfoCompat.getLongVersionCode(info), NOTES_FOR,
+            freshInstall = info.firstInstallTime == info.lastUpdateTime,
+        )
+        if (d == Decision.MARK_SEEN) markSeen(c)
+        return d == Decision.SHOW
     }
 
     fun markSeen(c: Context) = prefs(c).edit().putLong("whats_new_seen", NOTES_FOR.toLong()).apply()

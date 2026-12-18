@@ -1,0 +1,114 @@
+package app.sift.sms
+
+import app.sift.sms.data.DEFAULT_QUICK_REPLIES
+import app.sift.sms.data.KeyedCache
+import app.sift.sms.data.THEME_KEYS
+import app.sift.sms.data.orderByRecent
+import app.sift.sms.data.resolveTheme
+import app.sift.sms.data.upgradeQuickReplies
+import app.sift.sms.ui.WhatsNew
+import app.sift.sms.ui.theme.THEME_LABELS
+import app.sift.sms.ui.theme.THEME_SWATCHES
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Settings, theme, quick reply, What's new and cache rules added in 1.9.x. */
+class AppLogicTest {
+
+    // ---------------------------------------------------------------- themes
+
+    @Test fun themeKeysMatchTheThemeList() {
+        assertEquals(THEME_KEYS, THEME_LABELS.keys)
+    }
+
+    @Test fun everyThemeHasASwatch() {
+        THEME_LABELS.keys.forEach { assertTrue("no swatch for $it", THEME_SWATCHES.containsKey(it)) }
+    }
+
+    @Test fun savedThemeIsKept() {
+        THEME_KEYS.forEach { assertEquals(it, resolveTheme(it, null)) }
+    }
+
+    @Test fun removedThemesMoveToClosestMatch() {
+        mapOf(
+            "SKY" to "OCEAN", "SNOW" to "MIDNIGHT", "SLATE" to "MONO",
+            "TEAL" to "CYAN", "MAGENTA" to "ROSE", "PLUM" to "ROSE", "RUBY" to "RED",
+        ).forEach { (old, new) -> assertEquals(old, new, resolveTheme(old, null)) }
+    }
+
+    @Test fun legacyThemeKeysAreMappedOnce() {
+        assertEquals("LAVENDER", resolveTheme(null, "ROSE")) // old "Rose Quartz" was violet
+        assertEquals("ROSE", resolveTheme(null, "ROSY"))
+        assertEquals("PEACH", resolveTheme(null, "SUNSET"))
+        assertEquals("PEACH", resolveTheme(null, "APRICOT"))
+        assertEquals("MINT", resolveTheme(null, "TEAL")) // legacy Teal → Mint, not the newer Cyan
+        assertEquals("MONO", resolveTheme(null, "GRAPHITE"))
+        assertEquals("MIDNIGHT", resolveTheme(null, null))
+    }
+
+    @Test fun unknownThemeFallsBackToMidnight() {
+        assertEquals("MIDNIGHT", resolveTheme("NOT_A_THEME", null))
+        assertEquals("MIDNIGHT", resolveTheme(null, "NOT_A_THEME"))
+    }
+
+    // ---------------------------------------------------------------- quick replies
+
+    @Test fun quickRepliesDefaultWhenNothingSaved() {
+        assertEquals(DEFAULT_QUICK_REPLIES, upgradeQuickReplies(null))
+        assertEquals(DEFAULT_QUICK_REPLIES, upgradeQuickReplies(""))
+    }
+
+    @Test fun oldDefaultListIsUpgraded() {
+        val old = listOf("OK", "Thanks!", "On my way", "Call you later", "Busy now, will text soon", "Yes", "No")
+        assertEquals(DEFAULT_QUICK_REPLIES, upgradeQuickReplies(old.joinToString("\n")))
+    }
+
+    @Test fun editedListIsKept() {
+        assertEquals(listOf("Hi", "Bye"), upgradeQuickReplies("Hi\n\nBye\n"))
+    }
+
+    @Test fun recentlyUsedRepliesComeFirst() {
+        val list = listOf("OK", "Yes", "No", "Sure")
+        assertEquals(listOf("No", "Yes", "OK", "Sure"), orderByRecent(list, mapOf("Yes" to 100L, "No" to 200L)))
+        assertEquals(list, orderByRecent(list, emptyMap())) // never used: saved order
+    }
+
+    // ---------------------------------------------------------------- What's new
+
+    @Test fun whatsNewShowsOnceAfterAnUpdate() {
+        assertEquals(WhatsNew.Decision.SHOW, WhatsNew.decide(seen = -1, installedCode = 61, notesFor = 61, freshInstall = false))
+        assertEquals(WhatsNew.Decision.NOTHING, WhatsNew.decide(seen = 61, installedCode = 61, notesFor = 61, freshInstall = false))
+        assertEquals(WhatsNew.Decision.NOTHING, WhatsNew.decide(seen = 61, installedCode = 62, notesFor = 61, freshInstall = false))
+    }
+
+    @Test fun whatsNewIsSilentOnFreshInstall() {
+        assertEquals(WhatsNew.Decision.MARK_SEEN, WhatsNew.decide(seen = -1, installedCode = 61, notesFor = 61, freshInstall = true))
+    }
+
+    @Test fun whatsNewNeverShowsOnOlderBuild() {
+        assertEquals(WhatsNew.Decision.NOTHING, WhatsNew.decide(seen = -1, installedCode = 60, notesFor = 61, freshInstall = false))
+    }
+
+    // ---------------------------------------------------------------- scam cache
+
+    @Test fun cacheRecomputesOnlyWhenKeyChanges() {
+        val cache = KeyedCache<Long, String?>()
+        var calls = 0
+        val compute = { calls++; "risk$calls" }
+        assertEquals("risk1", cache.get(1L, "a", compute))
+        assertEquals("risk1", cache.get(1L, "a", compute)) // same latest message: cached
+        assertEquals(1, calls)
+        assertEquals("risk2", cache.get(1L, "b", compute)) // new message: checked again
+        assertEquals("risk3", cache.get(2L, "a", compute)) // other chat: own entry
+        assertEquals(3, calls)
+    }
+
+    @Test fun cacheKeepsNullResults() {
+        val cache = KeyedCache<Long, String?>()
+        var calls = 0
+        cache.get(1L, "a") { calls++; null }
+        cache.get(1L, "a") { calls++; null }
+        assertEquals(1, calls) // "not a scam" is cached too
+    }
+}

@@ -12,14 +12,49 @@ val DEFAULT_QUICK_REPLIES = listOf(
 /** The original 7; a saved list identical to this is upgraded to the new defaults once. */
 private val OLD_QUICK_REPLIES = listOf("OK", "Thanks!", "On my way", "Call you later", "Busy now, will text soon", "Yes", "No")
 
+/** Saved quick replies ("\n"-joined). Nothing saved, or still the original 7 → the current defaults. */
+fun upgradeQuickReplies(saved: String?): List<String> =
+    saved?.split("\n")?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() && it != OLD_QUICK_REPLIES } ?: DEFAULT_QUICK_REPLIES
+
+/** Most recently used first; never-used replies keep their saved order (stable sort). */
+fun orderByRecent(list: List<String>, lastUsed: Map<String, Long>): List<String> = list.sortedByDescending { lastUsed[it] ?: 0L }
+
+/**
+ * Theme key to use: themeV2 if saved, else the pre-1.9.3 key mapped once. Then themes removed later are moved to
+ * their closest match. Unknown keys fall back to Midnight.
+ */
+fun resolveTheme(v2: String?, legacy: String?): String {
+    val key = v2 ?: when (legacy) {
+        "ROSE" -> "LAVENDER" // "Rose Quartz" was violet
+        "ROSY" -> "ROSE"
+        "APRICOT", "SUNSET" -> "PEACH"
+        "TEAL" -> "MINT"
+        "GRAPHITE" -> "MONO"
+        null -> "MIDNIGHT"
+        else -> legacy
+    }
+    val moved = when (key) {
+        // Removed in 1.9.8 (icons stay): Sky → Ocean, Snow → Midnight, Slate → Mono.
+        "SKY" -> "OCEAN"; "SNOW" -> "MIDNIGHT"; "SLATE" -> "MONO"
+        // Removed in 1.10.0: Teal → Cyan, Magenta / Plum → Rose, Ruby → Red.
+        "TEAL" -> "CYAN"; "MAGENTA", "PLUM" -> "ROSE"; "RUBY" -> "RED"
+        else -> key
+    }
+    return if (moved in THEME_KEYS) moved else "MIDNIGHT"
+}
+
+/** Every theme the app offers. Keep in step with THEME_LABELS (a unit test checks this). */
+val THEME_KEYS = setOf(
+    "SYSTEM", "MIDNIGHT", "OCEAN", "CYAN", "GREEN", "MINT", "GOLD", "PEACH", "RED", "ROSE", "LAVENDER", "LATTE",
+    "ONYX", "MONO", "BW", "WIRE",
+)
+
 /** Quick replies the user taps most recently come first. Stored on the phone only. */
 object QuickReplyUse {
     private fun sp(c: android.content.Context) = c.getSharedPreferences("quick_reply_use", android.content.Context.MODE_PRIVATE)
     fun record(c: android.content.Context, reply: String) = sp(c).edit().putLong(reply, System.currentTimeMillis()).apply()
-    fun ordered(c: android.content.Context, list: List<String>): List<String> {
-        val used = sp(c).all
-        return list.sortedByDescending { (used[it] as? Long) ?: 0L } // stable: unused keep the saved order
-    }
+    fun ordered(c: android.content.Context, list: List<String>): List<String> =
+        orderByRecent(list, sp(c).all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }.toMap())
 }
 
 data class Prefs(
@@ -72,32 +107,13 @@ class Settings(context: Context) {
     val state: StateFlow<Prefs> = _state.asStateFlow()
     val current: Prefs get() = _state.value
 
-    private fun migrateTheme(old: String?): String = when (old) {
-        "ROSE" -> "LAVENDER"   // "Rose Quartz" was violet
-        "ROSY" -> "ROSE"
-        "APRICOT", "SUNSET" -> "PEACH"
-        "TEAL" -> "MINT"
-        "GRAPHITE" -> "MONO"
-        null -> "MIDNIGHT"
-        else -> old
-    }
-
     private fun read() = Prefs(
         otpAutoDelete = sp.getBoolean("otpAutoDelete", false),
         otpRetentionHours = sp.getInt("otpRetentionHours", 24),
         otpAutoCopy = sp.getBoolean("otpAutoCopy", false),
         silentPromotions = sp.getBoolean("silentPromotions", true),
         hideBlocked = sp.getBoolean("hideBlocked", true),
-        // themeV2 (1.9.3): themes now match the app icons. Old keys are mapped once; ROSE used to be purple.
-        theme = (sp.getString("themeV2", null) ?: migrateTheme(sp.getString("theme", "MIDNIGHT"))).let {
-            // Removed in 1.9.8 as near-duplicates (their icons stay): Sky → Ocean, Snow → Midnight, Slate → Mono.
-            // Removed in 1.10.0: Teal → Cyan, Magenta / Plum → Rose, Ruby → Red.
-            when (it) {
-                "SKY" -> "OCEAN"; "SNOW" -> "MIDNIGHT"; "SLATE" -> "MONO"
-                "TEAL" -> "CYAN"; "MAGENTA", "PLUM" -> "ROSE"; "RUBY" -> "RED"
-                else -> it
-            }
-        },
+        theme = resolveTheme(sp.getString("themeV2", null), sp.getString("theme", null)),
         darkMode = sp.getString("darkMode", "SYSTEM") ?: "SYSTEM",
         defaultSubId = sp.getInt("defaultSubId", -1),
         swipeTabs = sp.getBoolean("swipeTabs", true),
@@ -107,8 +123,7 @@ class Settings(context: Context) {
         swipeRight = sp.getString("swipeRight", "MOVE") ?: "MOVE",
         financeLock = sp.getBoolean("financeLock", true),
         quickReplies = sp.getBoolean("quickReplies", true),
-        quickReplyList = sp.getString("quickReplyList", null)?.split("\n")?.filter { it.isNotBlank() }
-            ?.takeIf { it != OLD_QUICK_REPLIES } ?: DEFAULT_QUICK_REPLIES,
+        quickReplyList = upgradeQuickReplies(sp.getString("quickReplyList", null)),
         appLock = sp.getBoolean("appLock", false),
         phoneBlock = sp.getBoolean("phoneBlock", true),
         promoCleanDays = sp.getInt("promoCleanDays", 0),

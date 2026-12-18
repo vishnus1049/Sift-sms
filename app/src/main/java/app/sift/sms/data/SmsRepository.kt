@@ -252,11 +252,8 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
 
     private val photoCache = ConcurrentHashMap<String, String>()
     /** Scam result per chat, kept until its latest message (date/snippet) or contact status changes. */
-    private val scamCache = ConcurrentHashMap<Long, Pair<String, ScamDetector.Risk?>>()
-    private inline fun scamFor(threadId: Long, key: String, check: () -> ScamDetector.Risk?): ScamDetector.Risk? {
-        scamCache[threadId]?.let { (k, r) -> if (k == key) return r }
-        return check().also { scamCache[threadId] = key to it }
-    }
+    private val scamCache = KeyedCache<Long, ScamDetector.Risk?>()
+    private fun scamFor(threadId: Long, key: String, check: () -> ScamDetector.Risk?) = scamCache.get(threadId, key, check)
 
     // ---- contacts: read the whole address book once, then match numbers in memory.
     private val contactBook = ConcurrentHashMap<String, Pair<String, String?>>()
@@ -1169,3 +1166,12 @@ class SmsRepository(private val context: Context, private val db: LocalDb) {
 
 // Compiled once (were rebuilt on every call).
 private val RX_SMSREPOSITORY_0 = Regex("[^a-z]")
+
+/** One cached value per id, recomputed only when its key (e.g. latest message date + text) changes. Thread-safe. */
+class KeyedCache<I : Any, V> {
+    private val map = ConcurrentHashMap<I, Pair<String, V>>()
+    fun get(id: I, key: String, compute: () -> V): V {
+        map[id]?.let { (k, v) -> if (k == key) return v }
+        return compute().also { map[id] = key to it }
+    }
+}
