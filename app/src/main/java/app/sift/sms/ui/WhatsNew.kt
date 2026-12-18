@@ -27,15 +27,16 @@ import androidx.core.content.pm.PackageInfoCompat
  */
 object WhatsNew {
     /** Version code these notes were written for. Bump together with [NOTES]. */
-    const val NOTES_FOR = 61
+    const val NOTES_FOR = 63
 
     val NOTES = listOf(
-        "New app icons and themes in every main colour, plus Onyx (always dark), Black & White and Wireframe",
-        "Possible scam messages now go to Spam, with Not spam and Delete in one tap",
-        "Appointment and on-call reminders from your SMS",
-        "Export a chat as PDF, move chats between tabs, Select all",
-        "Countdown for fresh OTPs and for Undo",
-        "\"Is my data safe?\" in Settings → About",
+        "Possible scams go to Spam; bank and government safety tips get a blue label",
+        "Weather alerts from NDMA / KSDMA stand out, and old ones are marked",
+        "OTP notifications clear themselves after 5 minutes (change it in Settings)",
+        "Bank and biller names instead of sender codes (SBI Card, KFON…)",
+        "Appointment and on-call reminders; one reminder per bill",
+        "Themes in every main colour, new icons, Mute and Select all for several chats",
+        "Export a chat as PDF, and \"Is my data safe?\" in Settings → About",
     )
 
     private fun prefs(c: Context) = c.getSharedPreferences("sift_state", Context.MODE_PRIVATE)
