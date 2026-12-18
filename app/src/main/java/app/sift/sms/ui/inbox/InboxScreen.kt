@@ -372,6 +372,7 @@ private fun MessagesPage(
     openArchived: () -> Unit,
     openBin: () -> Unit,
 ) {
+    val ctx = LocalContext.current
     val conversations by vm.conversations.collectAsStateWithLifecycle()
     val otps by vm.otps.collectAsStateWithLifecycle()
     val starred by vm.starred.collectAsStateWithLifecycle()
@@ -428,6 +429,13 @@ private fun MessagesPage(
                 onDelete = { deleteIds = selected; confirmDelete = true },
                 onPin = { vm.pinMany(selected, !selectedConvs.all { it.pinned }); selected = emptySet() },
                 pinLabel = if (selectedConvs.isNotEmpty() && selectedConvs.all { it.pinned }) "Unpin" else "Pin to top",
+                muteLabel = if (selected.isNotEmpty() && selected.all { it in app.sift.sms.data.ChatState.muted.value }) "Unmute" else "Mute",
+                onMute = {
+                    val unmute = selected.all { it in app.sift.sms.data.ChatState.muted.value }
+                    selected.forEach { app.sift.sms.data.ChatState.setMuted(it, !unmute) }
+                    Toast.makeText(ctx, if (unmute) "Notifications on" else "Muted. Messages still arrive, silently.", Toast.LENGTH_SHORT).show()
+                    selected = emptySet()
+                },
                 onMove = { moveIds = selected },
                 // Only the chats shown in this tab (respects "Unread only"); Delete still asks first.
                 allSelected = listFor(MsgTab.entries[pager.currentPage]).let { l -> l.isNotEmpty() && l.all { it.threadId in selected } },
@@ -661,6 +669,7 @@ private fun CardBillsHeader(vm: MainViewModel, openThread: (Long) -> Unit) {
 private fun SelectionBar(
     count: Int, onClose: () -> Unit, onRead: () -> Unit, onArchive: () -> Unit, onBlock: () -> Unit,
     onDelete: () -> Unit, onPin: () -> Unit, pinLabel: String, onMove: () -> Unit,
+    muteLabel: String, onMute: () -> Unit,
     allSelected: Boolean, onSelectAll: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -688,6 +697,7 @@ private fun SelectionBar(
                     DropdownMenuItem(text = { Text("Mark as read") }, onClick = { menu = false; onRead() })
                     DropdownMenuItem(text = { Text("Archive") }, onClick = { menu = false; onArchive() })
                     DropdownMenuItem(text = { Text(pinLabel) }, onClick = { menu = false; onPin() })
+                    DropdownMenuItem(text = { Text(muteLabel) }, onClick = { menu = false; onMute() })
                     DropdownMenuItem(text = { Text("Block sender") }, onClick = { menu = false; onBlock() })
                 }
             }
