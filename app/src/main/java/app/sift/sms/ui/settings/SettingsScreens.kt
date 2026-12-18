@@ -275,7 +275,7 @@ private fun FlatRow(
     }
 }
 
-private val LOCK_DELAYS = linkedMapOf(0 to "Immediately", 30 to "After 30 seconds", 60 to "After 1 minute", 300 to "After 5 minutes")
+private val LOCK_DELAYS = linkedMapOf(0 to "Immediately", 30 to "30 seconds", 60 to "1 minute", 300 to "5 minutes")
 private val LOCK_HIDE = linkedMapOf("OTP" to "Hide OTP codes", "ALL" to "Hide all message text", "OFF" to "Show everything")
 
 private val PROMO_CLEAN = linkedMapOf(7 to "7 days", 15 to "15 days", 30 to "30 days")
@@ -497,7 +497,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     onClick = { vm.updatePrefs { it.copy(quickReplies = !it.quickReplies) } })
             }
             if (p.quickReplies) item {
-                FlatRow(Icons.AutoMirrored.Outlined.Chat, "Edit quick replies", value = "${p.quickReplyList.size}", onClick = { dialog = "replies" })
+                FlatRow(Icons.AutoMirrored.Outlined.Chat, "Edit quick replies", value = "${p.quickReplyList.size} saved", onClick = { dialog = "replies" })
             }
             item { FlatRow(Icons.Outlined.Rule, "Message rules", "Senders moved to a tab, blocked senders and words", onClick = openRules) }
             item {
@@ -558,8 +558,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                 })
             }
             if (p.appLock || p.financeLock) item {
-                FlatRow(Icons.Outlined.Timer, "Lock again after", "How long Sift can stay in the background before App lock or Finance lock asks again",
-                    value = LOCK_DELAYS[p.lockDelaySec] ?: "Immediately", onClick = { dialog = "lockDelay" })
+                FlatRow(Icons.Outlined.Timer, "Ask again after leaving Sift", LOCK_DELAYS[p.lockDelaySec] ?: "Immediately", onClick = { dialog = "lockDelay" })
             }
             if (!p.appLock) item {
                 FlatRow(Icons.Outlined.Security, "Lock Finance", "Ask for fingerprint or screen lock to open Finance", checked = p.financeLock, onClick = {
@@ -575,8 +574,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
                     checked = p.secureScreen, onClick = { vm.updatePrefs { it.copy(secureScreen = !it.secureScreen) } })
             }
             item {
-                FlatRow(Icons.Outlined.VisibilityOff, "Hide on lock screen", "What notifications show before you unlock",
-                    value = LOCK_HIDE[p.lockScreenHide] ?: "Hide OTP codes", onClick = { dialog = "lockHide" })
+                FlatRow(Icons.Outlined.VisibilityOff, "Lock screen notifications", LOCK_HIDE[p.lockScreenHide] ?: "Hide OTP codes", onClick = { dialog = "lockHide" })
             }
             item {
                 FlatRow(Icons.Outlined.GppMaybe, "Scam protection", "Flags possible scams, moves them to Spam, disables their links and blocks APK files",
@@ -683,11 +681,11 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, openRules: () -> Unit)
             ListDensity.of(p.density).name, { k -> vm.updatePrefs { it.copy(density = k) } }, { dialog = null },
         )
         "lockDelay" -> ChoiceDialog(
-            "Lock again after", LOCK_DELAYS.entries.map { it.key.toString() to it.value },
+            "Ask again after leaving Sift", LOCK_DELAYS.entries.map { it.key.toString() to it.value },
             p.lockDelaySec.toString(), { k -> vm.updatePrefs { it.copy(lockDelaySec = k.toInt()) } }, { dialog = null },
         )
         "lockHide" -> ChoiceDialog(
-            "Hide on lock screen", LOCK_HIDE.entries.map { it.key to it.value },
+            "Lock screen notifications", LOCK_HIDE.entries.map { it.key to it.value },
             p.lockScreenHide, { k -> vm.updatePrefs { it.copy(lockScreenHide = k) } }, { dialog = null },
         )
         "promoClean" -> ChoiceDialog(
