@@ -5,7 +5,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-val DEFAULT_QUICK_REPLIES = listOf("OK", "Thanks!", "On my way", "Call you later", "Busy now, will text soon", "Yes", "No")
+val DEFAULT_QUICK_REPLIES = listOf(
+    "OK", "Thanks!", "Yes", "No", "Sure", "On my way", "Reached", "Call you later", "In a meeting, will call back",
+    "Driving, will call back", "Busy now, will text soon", "Will check and let you know",
+)
+/** The original 7; a saved list identical to this is upgraded to the new defaults once. */
+private val OLD_QUICK_REPLIES = listOf("OK", "Thanks!", "On my way", "Call you later", "Busy now, will text soon", "Yes", "No")
+
+/** Quick replies the user taps most recently come first. Stored on the phone only. */
+object QuickReplyUse {
+    private fun sp(c: android.content.Context) = c.getSharedPreferences("quick_reply_use", android.content.Context.MODE_PRIVATE)
+    fun record(c: android.content.Context, reply: String) = sp(c).edit().putLong(reply, System.currentTimeMillis()).apply()
+    fun ordered(c: android.content.Context, list: List<String>): List<String> {
+        val used = sp(c).all
+        return list.sortedByDescending { (used[it] as? Long) ?: 0L } // stable: unused keep the saved order
+    }
+}
 
 data class Prefs(
     val otpAutoDelete: Boolean = false,
@@ -92,7 +107,8 @@ class Settings(context: Context) {
         swipeRight = sp.getString("swipeRight", "MOVE") ?: "MOVE",
         financeLock = sp.getBoolean("financeLock", true),
         quickReplies = sp.getBoolean("quickReplies", true),
-        quickReplyList = sp.getString("quickReplyList", null)?.split("\n")?.filter { it.isNotBlank() } ?: DEFAULT_QUICK_REPLIES,
+        quickReplyList = sp.getString("quickReplyList", null)?.split("\n")?.filter { it.isNotBlank() }
+            ?.takeIf { it != OLD_QUICK_REPLIES } ?: DEFAULT_QUICK_REPLIES,
         appLock = sp.getBoolean("appLock", false),
         phoneBlock = sp.getBoolean("phoneBlock", true),
         promoCleanDays = sp.getInt("promoCleanDays", 0),

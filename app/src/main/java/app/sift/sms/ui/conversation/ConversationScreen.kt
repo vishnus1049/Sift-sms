@@ -345,7 +345,9 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                 Composer(
                     draft = draft, onDraft = { draft = it; vm.saveDraft(it) },
                     onSchedule = { scheduleDialog = true },
-                    quickReplies = if (prefs.quickReplies && draft.isEmpty()) prefs.quickReplyList else emptyList(),
+                    quickReplies = if (prefs.quickReplies && draft.isEmpty()) remember(prefs.quickReplyList, draft) {
+                        app.sift.sms.data.QuickReplyUse.ordered(ctx, prefs.quickReplyList)
+                    } else emptyList(),
                     simLabel = if (vm.sims.size > 1) vm.sims[simIndex].label else null,
                     onSwitchSim = { simIndex = (simIndex + 1) % vm.sims.size.coerceAtLeast(1) },
                     onSend = { vm.send(draft, subId); draft = ""; vm.saveDraft(""); scope.launch { listState.animateScrollToItem(0) } },
@@ -562,10 +564,11 @@ private fun Composer(
     simLabel: String?, onSwitchSim: () -> Unit, onSend: () -> Unit,
 ) {
     Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        val chipCtx = LocalContext.current
         if (quickReplies.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 quickReplies.forEach { r ->
-                    SuggestionChip(onClick = { onDraft(r) }, label = { Text(r) }, shape = CircleShape)
+                    SuggestionChip(onClick = { app.sift.sms.data.QuickReplyUse.record(chipCtx, r); onDraft(r) }, label = { Text(r) }, shape = CircleShape)
                 }
             }
         }
