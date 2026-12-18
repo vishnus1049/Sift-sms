@@ -39,15 +39,14 @@ private val PALETTES = mapOf(
     "MINT" to Palette(0xFF2E7D64, 0xFFFFFFFF, 0xFFC6F0E0, 0xFF00201A, 0xFF7FD8BF, 0xFF00382E, 0xFF1F5B4B, 0xFFC6F0E0, 0xFF2E7D64, 0xFF2E7D64),
     "LAVENDER" to Palette(0xFF5B3FD6, 0xFFFFFFFF, 0xFFE6DEFF, 0xFF1B0063, 0xFFB4A2FF, 0xFF2A0F80, 0xFF3F2A99, 0xFFE6DEFF, 0xFF3A2A7A, 0xFF5B3FD6),
     "GOLD" to Palette(0xFF8A6100, 0xFFFFFFFF, 0xFFFFDEA6, 0xFF2B1D00, 0xFFE8B04A, 0xFF2B1D00, 0xFF5C4300, 0xFFFFDEA6, 0xFF7A5A1E, 0xFF8A6100),
-    "ROSE" to Palette(0xFFC2255C, 0xFFFFFFFF, 0xFFFFD9E2, 0xFF3E0020, 0xFFFF8FB0, 0xFF4A0024, 0xFF7E1440, 0xFFFFD9E2, 0xFF6E1036, 0xFFD6336C),
+    "ROSE" to Palette(0xFFC8327A, 0xFFFFFFFF, 0xFFFFD8E8, 0xFF3E0021, 0xFFFF9CC8, 0xFF5A0030, 0xFF7E1A4E, 0xFFFFD8E8, 0xFF6A1640, 0xFFE0559A),
     "PEACH" to Palette(0xFFB84A0A, 0xFFFFFFFF, 0xFFFFDBC8, 0xFF381300, 0xFFFF9A5C, 0xFF3A1500, 0xFF783200, 0xFFFFDBC8, 0xFF7A3510, 0xFFF26B1D),
-    "PLUM" to Palette(0xFF9B2F6A, 0xFFFFFFFF, 0xFFFFD8EA, 0xFF3B0022, 0xFFFF8FB8, 0xFF4A0A2C, 0xFF5E1F4A, 0xFFFFD8EA, 0xFF6A2A90, 0xFF6A2A90),
     // Theme-only (no matching icon). Onyx is always dark: its light values are never used.
     "ONYX" to Palette(0xFF4D9FFF, 0xFF001B3D, 0xFF0F2A4D, 0xFFD6E6FF, 0xFF4D9FFF, 0xFF001B3D, 0xFF0F2A4D, 0xFFD6E6FF, 0xFF0A1A33, 0xFF0A1A33),
+    "GREEN" to Palette(0xFF1E7B34, 0xFFFFFFFF, 0xFFB8F0C2, 0xFF00210A, 0xFF6FDC84, 0xFF00391A, 0xFF0F5222, 0xFFB8F0C2, 0xFF0F4A20, 0xFF1E7B34),
+    "RED" to Palette(0xFFC62828, 0xFFFFFFFF, 0xFFFFDAD6, 0xFF410002, 0xFFFF8A80, 0xFF5F0A06, 0xFF8C1D18, 0xFFFFDAD6, 0xFF5A1210, 0xFFC62828),
+    "LATTE" to Palette(0xFF7A5230, 0xFFFFFFFF, 0xFFFFDDBF, 0xFF2C1600, 0xFFE8B88A, 0xFF432A10, 0xFF5E4024, 0xFFFFDDBF, 0xFF4A3524, 0xFFA0714A),
     "CYAN" to Palette(0xFF00838F, 0xFFFFFFFF, 0xFFB2EBF2, 0xFF002024, 0xFF4DD0E1, 0xFF00363D, 0xFF004F58, 0xFFB2EBF2, 0xFF006064, 0xFF00ACC1),
-    "TEAL" to Palette(0xFF00695C, 0xFFFFFFFF, 0xFFA7F3E4, 0xFF00201B, 0xFF4FDBC2, 0xFF00382F, 0xFF005046, 0xFFA7F3E4, 0xFF004D42, 0xFF00695C),
-    "RUBY" to Palette(0xFFB3123A, 0xFFFFFFFF, 0xFFFFD9DF, 0xFF40000F, 0xFFFF8A9F, 0xFF5C0018, 0xFF8A1030, 0xFFFFD9DF, 0xFF5C0A1E, 0xFFB3123A),
-    "MAGENTA" to Palette(0xFFA0127A, 0xFFFFFFFF, 0xFFFFD7EE, 0xFF3D0029, 0xFFFF85D0, 0xFF5C0040, 0xFF7E1060, 0xFFFFD7EE, 0xFF5A0E44, 0xFFC2189B),
     "MONO" to Palette(0xFF1A1A1A, 0xFFFFFFFF, 0xFFE6E6E6, 0xFF111111, 0xFFE6E6E6, 0xFF111111, 0xFF333333, 0xFFEEEEEE, 0L, 0L),
     "BW" to Palette(0xFF1A1A1A, 0xFFFFFFFF, 0xFFE6E6E6, 0xFF111111, 0xFFE6E6E6, 0xFF111111, 0xFF333333, 0xFFEEEEEE, 0L, 0L),
 )
@@ -154,10 +153,9 @@ private fun typography(): Typography {
 
 val THEME_LABELS = linkedMapOf(
     "SYSTEM" to "Material You",
-    "MIDNIGHT" to "Midnight", "ONYX" to "Onyx (always dark)", "OCEAN" to "Ocean", "CYAN" to "Cyan",
-    "TEAL" to "Teal", "MINT" to "Mint", "GOLD" to "Gold", "PEACH" to "Peach", "ROSE" to "Rose", "RUBY" to "Ruby",
-    "MAGENTA" to "Magenta", "PLUM" to "Plum", "LAVENDER" to "Lavender", "MONO" to "Mono",
-    "BW" to "Black & White", "WIRE" to "Wireframe",
+    "MIDNIGHT" to "Midnight", "OCEAN" to "Ocean", "CYAN" to "Cyan", "GREEN" to "Green", "MINT" to "Mint",
+    "GOLD" to "Gold", "PEACH" to "Peach", "RED" to "Red", "ROSE" to "Rose", "LAVENDER" to "Lavender", "LATTE" to "Latte",
+    "ONYX" to "Onyx (always dark)", "MONO" to "Mono", "BW" to "Black & White", "WIRE" to "Wireframe",
 )
 
 /** Gradient shown in the theme picker: the matching icon's background and accent. */
@@ -168,17 +166,16 @@ val THEME_SWATCHES: Map<String, List<Color>> = mapOf(
     "MINT" to listOf(Color(0xFFE3F6EE), Color(0xFF0E5A45)),
     "LAVENDER" to listOf(Color(0xFFEEE8FF), Color(0xFF5B3FD6)),
     "GOLD" to listOf(Color(0xFF121212), Color(0xFFE8B04A)),
-    "ROSE" to listOf(Color(0xFFFFE8EE), Color(0xFFD6336C)),
+    "ROSE" to listOf(Color(0xFFFFE8F2), Color(0xFFC8327A)),
     "PEACH" to listOf(Color(0xFFFFEDE0), Color(0xFFF26B1D)),
-    "PLUM" to listOf(Color(0xFF2A1240), Color(0xFFFF8FB8)),
     "MONO" to listOf(Color(0xFF000000), Color(0xFFBDBDBD)),
     "ONYX" to listOf(Color(0xFF000000), Color(0xFF4D9FFF)),
     "BW" to listOf(Color(0xFFFFFFFF), Color(0xFF000000)),
     "WIRE" to listOf(Color(0xFF000000), Color(0xFFFFFFFF), Color(0xFF000000), Color(0xFFFFFFFF)),
+    "GREEN" to listOf(Color(0xFFB8F0C2), Color(0xFF1E7B34)),
+    "RED" to listOf(Color(0xFFFFDAD6), Color(0xFFC62828)),
+    "LATTE" to listOf(Color(0xFFFFDDBF), Color(0xFF7A5230)),
     "CYAN" to listOf(Color(0xFFE0F7FA), Color(0xFF00838F)),
-    "TEAL" to listOf(Color(0xFFA7F3E4), Color(0xFF00695C)),
-    "RUBY" to listOf(Color(0xFFFFD9DF), Color(0xFFB3123A)),
-    "MAGENTA" to listOf(Color(0xFFFFD7EE), Color(0xFFA0127A)),
 )
 
 @Composable

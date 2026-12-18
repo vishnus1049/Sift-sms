@@ -76,7 +76,12 @@ class Settings(context: Context) {
         // themeV2 (1.9.3): themes now match the app icons. Old keys are mapped once; ROSE used to be purple.
         theme = (sp.getString("themeV2", null) ?: migrateTheme(sp.getString("theme", "MIDNIGHT"))).let {
             // Removed in 1.9.8 as near-duplicates (their icons stay): Sky → Ocean, Snow → Midnight, Slate → Mono.
-            when (it) { "SKY" -> "OCEAN"; "SNOW" -> "MIDNIGHT"; "SLATE" -> "MONO"; else -> it }
+            // Removed in 1.10.0: Teal → Cyan, Magenta / Plum → Rose, Ruby → Red.
+            when (it) {
+                "SKY" -> "OCEAN"; "SNOW" -> "MIDNIGHT"; "SLATE" -> "MONO"
+                "TEAL" -> "CYAN"; "MAGENTA", "PLUM" -> "ROSE"; "RUBY" -> "RED"
+                else -> it
+            }
         },
         darkMode = sp.getString("darkMode", "SYSTEM") ?: "SYSTEM",
         defaultSubId = sp.getInt("defaultSubId", -1),
