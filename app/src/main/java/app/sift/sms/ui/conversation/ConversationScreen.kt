@@ -86,6 +86,8 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import app.sift.sms.work.Scheduler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -320,6 +322,11 @@ fun ConversationScreen(vm: ThreadViewModel, initialDraft: String?, onBack: () ->
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                            if (canReply) DropdownMenuItem(text = { Text("Schedule message") }, onClick = {
+                                menu = false
+                                if (draft.isBlank()) Toast.makeText(ctx, "Type the message first, then schedule it", Toast.LENGTH_SHORT).show()
+                                else scheduleDialog = true
+                            })
                             DropdownMenuItem(text = { Text(if (isMuted) "Unmute notifications" else "Mute notifications") }, onClick = {
                                 menu = false; vm.setMuted(!isMuted)
                                 Toast.makeText(ctx, if (isMuted) "Notifications on" else "Muted. Messages still arrive, silently.", Toast.LENGTH_SHORT).show()
@@ -575,44 +582,69 @@ private fun Composer(
                 }
             }
         }
-        if (draft.isNotEmpty()) {
-            // [messages, units used, units left in current part, encoding]; encoding 3 = Unicode (Malayalam, emoji): 70 per SMS.
-            val len = SmsMessage.calculateLength(draft, false)
+        // One quiet line above the box: SIM (tap to switch) and, while typing, characters left.
+        val hintPrefs = remember { chipCtx.getSharedPreferences("sift_state", android.content.Context.MODE_PRIVATE) }
+        var showScheduleHint by remember { mutableStateOf(!hintPrefs.getBoolean("schedule_hint_done", false)) }
+        if (simLabel != null || draft.isNotEmpty()) {
+            Row(Modifier.padding(start = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (simLabel != null) {
+                    Text(
+                        "${simLabel.replace("SIM ", "SIM")} ▾", fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onSwitchSim).padding(horizontal = 4.dp, vertical = 2.dp)
+                            .semantics { contentDescription = "Sending from $simLabel. Tap to switch SIM" },
+                    )
+                }
+                if (draft.isNotEmpty()) {
+                    // [messages, units used, units left in current part, encoding]; encoding 3 = Unicode (Malayalam, emoji): 70 per SMS.
+                    val len = SmsMessage.calculateLength(draft, false)
+                    Text(
+                        (if (simLabel != null) " · " else "") + "${len[2]} left · ${len[0]} SMS" + if (len[3] == 3) " · Unicode" else "",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (showScheduleHint && draft.isNotBlank()) {
             Text(
-                "${len[2]} left · ${len[0]} SMS" + if (len[3] == 3) " · Unicode" else "",
-                Modifier.padding(start = 18.dp, bottom = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                "Tip: long-press Send to schedule", Modifier.padding(start = 18.dp, bottom = 4.dp),
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.primary,
             )
         }
         Row(verticalAlignment = Alignment.Bottom) {
             Surface(border = app.sift.sms.ui.theme.wireStroke(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (simLabel != null) {
-                        AssistChip(
-                            onClick = onSwitchSim,
-                            label = { Text(simLabel.replace("SIM ", "SIM").replace(" · ", " · "), fontSize = 12.sp, maxLines = 1) },
-                            leadingIcon = { Icon(Icons.Default.SimCard, null, Modifier.size(16.dp)) },
-                            shape = CircleShape,
-                            modifier = Modifier.padding(start = 8.dp),
-                            border = null,
-                            colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                        )
-                    }
-                    TextField(
-                        value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f),
-                        trailingIcon = if (draft.isNotBlank()) ({
-                            IconButton(onClick = onSchedule) { Icon(Icons.Outlined.Schedule, "Schedule message") }
-                        }) else null,
-                        placeholder = { Text("Text message") }, maxLines = 6,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                        ),
-                    )
-                }
+                TextField(
+                    value = draft, onValueChange = onDraft, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Text message") }, maxLines = 6,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                )
             }
             Spacer(Modifier.width(8.dp))
-            FilledIconButton(onClick = onSend, enabled = draft.isNotBlank(), modifier = Modifier.size(56.dp)) {
-                Icon(Icons.AutoMirrored.Filled.Send, "Send")
+            // Tap = send now; long-press = schedule (as in Google / Samsung Messages).
+            val enabled = draft.isNotBlank()
+            val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            Box(
+                Modifier.size(56.dp).clip(CircleShape)
+                    .background(if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                    .combinedClickable(
+                        enabled = enabled,
+                        onClickLabel = "Send", onLongClickLabel = "Schedule",
+                        onClick = onSend,
+                        onLongClick = {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            if (showScheduleHint) { showScheduleHint = false; hintPrefs.edit().putBoolean("schedule_hint_done", true).apply() }
+                            onSchedule()
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Send, "Send. Long-press to schedule",
+                    tint = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                )
             }
         }
     }
